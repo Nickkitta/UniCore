@@ -1,0 +1,56 @@
+# The server with Postgres in Docker, for testers: needs only Docker, no Node or npm install.
+#
+#   docker compose -f apps/api/docker-compose.yml up -d --build --wait   # build, start, wait for /v1/health
+#   docker compose -f apps/api/docker-compose.yml logs -f api            # log: links from emails are here
+#   docker compose -f apps/api/docker-compose.yml down                   # stop, keep the data
+#   docker compose -f apps/api/docker-compose.yml down -v                # stop and delete the data
+#
+# The server answers on http://localhost:3000/v1/health. The ${...} settings below come from the
+# shell or from apps/api/.env (Compose reads .env next to this file), e.g. for a phone:
+#   PUBLIC_BASE_URL=http://192.168.1.20:3000
+# The database, the JWT secret and the mail transport are always the ones set here.
+#
+# Local testing only: the JWT secret and the database password are public.
+# Postgres is not published to the host, so it does not clash with docker-compose.dev.yml.
+name: unicore-local
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://unicore:unicore@postgres:5432/unicore
+      JWT_SECRET: local-testing-only-this-secret-is-public-in-git
+      ACCESS_TTL: ${ACCESS_TTL:-15m}
+      REFRESH_TTL: ${REFRESH_TTL:-30d}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      AUTH_REQUIRE_EMAIL_VERIFICATION: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}
+      MAIL_TRANSPORT: console
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      # All interfaces, so a phone in the same network can reach it.
+      - '3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # Major 18 as in PGlite 0.5 and docker-compose.dev.yml.
+    image: postgres:18
+    environment:
+      POSTGRES_USER: unicore
+      POSTGRES_PASSWORD: unicore
+      POSTGRES_DB: unicore
+    volumes:
+      # Since 18 the image keeps PGDATA in /var/lib/postgresql/18/docker.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U unicore -d unicore']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:

@@ -84,7 +84,12 @@ npm -w apps/api run db:check    # consistency of the migration history
 
 # optional Postgres 18 on 127.0.0.1:5432 (user, password and database: unicore)
 docker compose -f apps/api/docker-compose.dev.yml up -d --wait
+
+# the server and Postgres in Docker for testers, no Node needed (public JWT secret: local only)
+docker compose -f apps/api/docker-compose.yml up -d --build --wait
 ```
+
+`apps/api/Dockerfile` builds from the repository root and keeps `@unicore/shared` a symlink to `packages/shared` (Node won't strip types inside `node_modules`). A new workspace needs its `package.json` copied in the Dockerfile's `base` stage and allowed in the root `.dockerignore`, or `npm ci` finds the lock file out of sync.
 
 ## Backend migration (in progress)
 

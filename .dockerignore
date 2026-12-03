@@ -1,0 +1,28 @@
+# Context of apps/api/Dockerfile is the repository root. The image needs only the root
+# package.json and package-lock.json, every workspace package.json, packages/shared/src
+# and apps/api (sources, drizzle migrations, configs).
+**/node_modules
+**/dist
+**/.local
+**/.env
+**/.env.*
+!**/.env.example
+**/*.tsbuildinfo
+**/*.log
+.git
+.idea
+.vscode
+
+# The mobile app: only its package.json, which npm ci checks against the lock file.
+apps/mobile/*
+!apps/mobile/package.json
+
+supabase
+tests
+scripts
+docs
+deploy
+presentations
+.agents
+.codex
+.claude

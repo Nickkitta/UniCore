@@ -654,7 +654,8 @@ apps/api/
   nest-cli.json
   vitest.config.ts
   docker-compose.dev.yml  Postgres 18 для разработки и теста конкурентности (4.10), только на 127.0.0.1:5432
-  Dockerfile            этап 8
+  docker-compose.yml    сервер и Postgres в Docker для тестировщиков, без Node; секрет и пароль публичные
+  Dockerfile            многоэтапный образ сервера; контекст — корень репозитория (.dockerignore там же)
   .env.example
 ```
 
