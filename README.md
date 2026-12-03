@@ -141,6 +141,19 @@ docker compose -f apps/api/docker-compose.dev.yml stop      # остановит
 docker compose -f apps/api/docker-compose.dev.yml down -v   # удалить вместе с данными
 ```
 
+### Администраторы
+
+Права администратора (выдача промокодов партнёрам) назначаются только командой на сервере, адреса для этого нет. Команда запускает собранный сервер: при разработке — после `npm.cmd -w apps/api run build` или `start:dev`; с PGlite — только при остановленном сервере
+
+```powershell
+# в корне репозитория
+npm.cmd -w apps/api run admin:grant -- me@example.com    # назначить
+npm.cmd -w apps/api run admin:revoke -- me@example.com   # снять
+
+# в Docker для тестировщиков, при запущенном docker-compose.yml
+docker compose -f apps/api/docker-compose.yml exec api npm run admin:grant -- me@example.com
+```
+
 ## Supabase
 
 Подключён адаптер `apps/mobile/src/services/supabaseRepository.ts`, структура базы и серверные функции находятся в `supabase/migrations/`

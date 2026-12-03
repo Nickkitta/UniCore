@@ -16,7 +16,9 @@
     "check": "npm run typecheck && npm run lint && npm run test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:check": "drizzle-kit check"
+    "db:check": "drizzle-kit check",
+    "admin:grant": "node dist/cli/admin-grant.js",
+    "admin:revoke": "node dist/cli/admin-revoke.js"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.17",

@@ -32,6 +32,18 @@ export interface OpenedDatabase {
 }
 
 /**
+ * Which database the config points to, e.g. `Postgres at localhost:5432` or
+ * `PGlite in C:\…\.local\pgdata`: for the startup log and the CLI. Never contains a password.
+ */
+export function describeDatabase(config: DatabaseConfig): string {
+  if (config.databaseUrl) return `Postgres at ${new URL(config.databaseUrl).host}`;
+  const dataDir = config.pgliteDir.startsWith('memory://')
+    ? config.pgliteDir
+    : path.resolve(config.pgliteDir);
+  return `PGlite in ${dataDir}`;
+}
+
+/**
  * Opens the database and applies the migrations it lacks, so the server, the tests and
  * production always run on the current schema. PGlite allows a single process, which is
  * why the server migrates by itself instead of waiting for `db:migrate`.
@@ -45,7 +57,7 @@ export async function openDatabase(config: DatabaseConfig): Promise<OpenedDataba
       () => migratePostgres(db, { migrationsFolder }),
       () => pool.end(),
     );
-    return { db, description: `Postgres at ${new URL(config.databaseUrl).host}` };
+    return { db, description: describeDatabase(config) };
   }
 
   const dataDir = config.pgliteDir.startsWith('memory://')
@@ -57,7 +69,7 @@ export async function openDatabase(config: DatabaseConfig): Promise<OpenedDataba
     () => migratePglite(db, { migrationsFolder }),
     () => client.close(),
   );
-  return { db, description: `PGlite in ${dataDir}` };
+  return { db, description: describeDatabase(config) };
 }
 
 /** Number of migrations recorded in the database; drizzle-kit and the server share the table. */

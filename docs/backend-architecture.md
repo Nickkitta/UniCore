@@ -111,18 +111,18 @@ flowchart TB
 
 `AppModule` импортирует все модули; стрелки — зависимости между функциональными модулями. Циклов нет: проверка прав администратора — отдельный guard в `AdminModule`, а `AuthModule` берёт у него только `PartnerCodesService`.
 
-| Модуль                        | Отвечает за                                                                        | Адреса                                                                                      | Пишет в таблицы                                                         |
-| ----------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`             | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens` |
-| `ProfileModule`               | свой профиль и тема                                                                | `PATCH /v1/profile`                                                                         | `profiles`                                                              |
-| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                        | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)              |
-| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                          | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                       |
-| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                               | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                         |
-| `SnapshotModule`              | сборка снимка, только чтение                                                       | `GET /v1/snapshot`                                                                          | —                                                                       |
-| `AdminModule`                 | промокоды партнёров, `AdminGuard`                                                  | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                               |
-| `HealthModule`                | проверка живости сервера и базы                                                    | `GET /v1/health`                                                                            | —                                                                       |
-| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts` | —                                                                                           | —                                                                       |
-| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                          | —                                                                                           | —                                                                       |
+| Модуль                        | Отвечает за                                                                              | Адреса                                                                                      | Пишет в таблицы                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`                   | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens` |
+| `ProfileModule`               | свой профиль и тема                                                                      | `PATCH /v1/profile`                                                                         | `profiles`                                                              |
+| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                              | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)              |
+| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                                | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                       |
+| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                                     | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                         |
+| `SnapshotModule`              | сборка снимка, только чтение                                                             | `GET /v1/snapshot`                                                                          | —                                                                       |
+| `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard` | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                               |
+| `HealthModule`                | проверка живости сервера и базы                                                          | `GET /v1/health`                                                                            | —                                                                       |
+| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`       | —                                                                                           | —                                                                       |
+| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                | —                                                                                           | —                                                                       |
 
 Таблицы `organizations` и `groups` пишет только сидер (этап 6), адресов для них нет.
 
@@ -643,11 +643,14 @@ apps/api/
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
     snapshot/           сервис и snapshot.queries.ts
-    admin/              admin.module.ts; partner-codes.service.ts — хеш промокода и погашение при регистрации
-                        партнёра; позже — выдача промокодов, AdminGuard
+    admin/              admin.module.ts; admins.service.ts — выдача и снятие прав администратора, isAdmin;
+                        partner-codes.service.ts — хеш промокода и погашение при регистрации партнёра;
+                        позже — выдача промокодов, AdminGuard
     mail/               mail.options.ts — транспорт @nestjs/mail из MAIL_TRANSPORT: SMTP или лог
     health/
-    cli/                admin-grant.ts, admin-revoke.ts, photos-cleanup.ts
+    cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest
+                        из AppModule, строка «База: …», коды выхода 0/1/2); admin.commands.ts; входные файлы
+                        admin-grant.ts, admin-revoke.ts, позже photos-cleanup.ts. Скрипты запускают dist/cli/…
   seed/                 сидер и наборы (этап 6)
   drizzle/              сгенерированные SQL-миграции
   test/                 e2e-тесты; app.ts — createTestApp (с mailbox — InMemoryMailTransport), users.ts — createUser

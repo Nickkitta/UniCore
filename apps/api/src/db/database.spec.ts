@@ -1,8 +1,9 @@
 import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { countAppliedMigrations, migrationsFolder } from './database.js';
+import { countAppliedMigrations, describeDatabase, migrationsFolder } from './database.js';
 
 const tables = [
   'activities',
@@ -64,6 +65,23 @@ async function createUser(profile: Record<string, string> = {}) {
   );
   return id;
 }
+
+describe('describeDatabase', () => {
+  it('names the Postgres host without the password', () => {
+    const description = describeDatabase({
+      databaseUrl: 'postgres://unicore:secret@db.example:5432/unicore',
+      pgliteDir: '.local/pgdata',
+    });
+    expect(description).toBe('Postgres at db.example:5432');
+  });
+
+  it('names the PGlite folder as an absolute path, or memory', () => {
+    expect(describeDatabase({ pgliteDir: '.local/pgdata' })).toBe(
+      `PGlite in ${path.resolve('.local/pgdata')}`,
+    );
+    expect(describeDatabase({ pgliteDir: 'memory://' })).toBe('PGlite in memory://');
+  });
+});
 
 describe('migrations', () => {
   it('apply every migration once and change nothing on a second run', async () => {
