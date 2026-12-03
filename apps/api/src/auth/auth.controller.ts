@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   type RefreshTokenRequest,
   refreshTokenRequestSchema,
@@ -16,15 +27,19 @@ import {
 import type { Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import { AuthThrottlerGuard, sessionRateLimit } from './rate-limits.js';
 import { TokensService } from './tokens.service.js';
 import { verifyPage } from './verify-page.js';
 
 /**
  * /v1/auth/*. Sign-up answers 201 (an account is created), sign-in and refresh 200,
  * sign-out and resend-verification 204; verify answers a browser with an HTML page.
- * The routes stay open when the global AuthGuard arrives (task 3.8).
+ * Every route is rate limited by IP and, with an email in the body, by email: 429
+ * UNICORE_RATE_LIMIT (rate-limits.ts). The routes stay open when the global AuthGuard
+ * arrives (task 3.8).
  */
 @Controller('auth')
+@UseGuards(AuthThrottlerGuard)
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
@@ -45,12 +60,14 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle(sessionRateLimit)
   refresh(@Body({ schema: refreshTokenRequestSchema }) body: RefreshTokenRequest): Promise<Tokens> {
     return this.tokens.refresh(body.refreshToken);
   }
 
   @Post('sign-out')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle(sessionRateLimit)
   signOut(@Body({ schema: refreshTokenRequestSchema }) body: RefreshTokenRequest): Promise<void> {
     return this.tokens.revoke(body.refreshToken);
   }

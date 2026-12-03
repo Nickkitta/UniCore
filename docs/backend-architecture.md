@@ -164,9 +164,9 @@ async setJoined(userId: string, activityId: string, joined: boolean) {
 ```mermaid
 flowchart TD
   req["HTTP-запрос"] --> log["pino-http<br/>id запроса, маскировка секретов"]
-  log --> thr["ThrottlerGuard<br/>лимиты на /v1/auth/*"]
-  thr --> guard["AuthGuard<br/>Bearer JWT, пропускает @Public()"]
-  guard --> pipe["StandardSchemaValidationPipe<br/>схемы из packages/shared"]
+  log --> guard["AuthGuard, глобальный<br/>Bearer JWT, пропускает @Public()"]
+  guard --> thr["AuthThrottlerGuard на AuthController<br/>лимиты на /v1/auth/*"]
+  thr --> pipe["StandardSchemaValidationPipe<br/>схемы из packages/shared"]
   pipe --> ctrl["Controller"]
   ctrl --> svc["Service"]
   svc --> dbn[("PostgreSQL или PGlite")]
@@ -601,7 +601,16 @@ sequenceDiagram
 
 - **Логи** — JSON-строки от pino (`nestjs-pino`, параметры — `src/common/logger.params.ts`), в том числе служебные сообщения Nest. На каждый запрос под `/v1` — одна строка с UUID запроса; тот же UUID уходит клиенту в заголовке `X-Request-Id`. Уровень строки — по ответу: 2xx/3xx — `info`, 4xx — `warn`, 5xx — `error`; у ошибки в строке есть `errorCode`, а у 500 ещё и `err` со стеком (фильтр кладёт исключение в `res.err`, отдельной строки нет). Тела запросов не пишутся. Маскируются заголовки `authorization` и `cookie`, параметры `sig` и `token` в адресе и в `req.query` (`token` — одноразовая ссылка подтверждения почты), поля `password`, `refreshToken`, `token` на верхнем и втором уровне записанного объекта. Уровень — `LOG_LEVEL`; e2e-тесты идут с `silent`. В `start:dev` вывод читаемый через `pino-pretty`, `start` и прод пишут JSON.
   - Запрос, который отклонил разборщик тела (битый JSON, тело больше 100 КБ), получает ответ в формате контракта, но строки в логе и `X-Request-Id` у него нет: Nest ставит разборщик тела раньше middleware модулей, в том числе pino-http.
-- **Лимиты** — `@nestjs/throttler` на `/v1/auth/*`: по IP и отдельно по почте из тела запроса. За прокси нужен `TRUST_PROXY` с адресом прокси, иначе все клиенты выглядят одним IP; `X-Forwarded-For` принимается только от этого адреса. Порт `api` наружу не открыт, поэтому `X-Forwarded-For` приходит только от Caddy и его нельзя подделать.
+- **Лимиты** — `@nestjs/throttler` на `/v1/auth/*` (`src/auth/rate-limits.ts`). `AuthThrottlerGuard` стоит на `AuthController`, а не глобально; у каждого адреса свои счётчики, окно — 5 минут, после превышения запросы отклоняются те же 5 минут:
+
+  | Счётчик | Ключ                                              | Адреса                                                | Лимит |
+  | ------- | ------------------------------------------------- | ----------------------------------------------------- | ----- |
+  | `ip`    | `req.ip`, IPv6 — по подсети /64                   | `sign-in`, `sign-up`, `resend-verification`, `verify` | 30    |
+  | `ip`    | то же                                             | `refresh`, `sign-out` (`@Throttle`)                   | 150   |
+  | `email` | почта из тела, `normalizeEmail` (guard — до pipe) | адреса с почтой в теле                                | 5     |
+
+  По IP лимит щедрый: студенты в университетской сети выходят в интернет с одного адреса, а каждое приложение обновляет токен раз в 15 минут. Перебор паролей одной почты с разных адресов останавливает счётчик `email`. Превышение — 429 `UNICORE_RATE_LIMIT` с русским текстом кода и стандартным `Retry-After` в секундах; заголовки `X-RateLimit-*` выключены. Счётчики хранятся в памяти процесса — для нескольких экземпляров нужен Redis (раздел 12). За прокси нужен `TRUST_PROXY` с адресом прокси, иначе все клиенты выглядят одним IP; `X-Forwarded-For` принимается только от этого адреса. Порт `api` наружу не открыт, поэтому `X-Forwarded-For` приходит только от Caddy и его нельзя подделать.
+
 - **CORS** — только адреса из `CORS_ORIGINS`. Приложению на телефоне CORS не нужен, браузеру — нужен.
 - **Размеры** — JSON до 100 КБ (по умолчанию в Express), фото до 5 МБ через `limits.fileSize` у multer.
 - **Секреты** — `JWT_SECRET` и `FILES_SECRET` разные, хранятся только в `.env` на сервере. В git — только шаблоны.
@@ -636,7 +645,8 @@ apps/api/
                         одной транзакцией и проверка пароля и портала; access-token.ts — подпись и проверка JWT доступа;
                         tokens.service.ts — сессии и ротация refresh-токенов; email-verification.service.ts — ссылки
                         подтверждения, письма, повторная отправка; verify-page.ts — HTML-страница ссылки;
-                        auth.service.ts — регистрация и вход; auth.controller.ts — /v1/auth/*; позже — guards
+                        auth.service.ts — регистрация и вход; auth.controller.ts — /v1/auth/*; rate-limits.ts —
+                        лимиты частоты и AuthThrottlerGuard; позже — AuthGuard
     profile/
     activities/
     rooms/

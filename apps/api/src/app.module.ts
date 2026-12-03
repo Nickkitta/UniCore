@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailModule } from '@nestjs/mail';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { authThrottlerOptions } from './auth/rate-limits.js';
 import { loggerParams } from './common/logger.params.js';
 import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
@@ -33,6 +35,8 @@ import { mailOptions } from './mail/mail.options.js';
           MAIL_FROM: config.get('MAIL_FROM', { infer: true }),
         }),
     }),
+    // Global: the counters for AuthThrottlerGuard, which only AuthController uses.
+    ThrottlerModule.forRoot(authThrottlerOptions),
     DatabaseModule,
     HealthModule,
     AuthModule,
