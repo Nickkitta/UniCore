@@ -5,11 +5,13 @@ import { errorStatus } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import { createPartnerCode } from '../../test/partner-codes.js';
 import { createUser, testPassword } from '../../test/users.js';
+import { hashPartnerCode, PartnerCodesService } from '../admin/partner-codes.service.js';
 import { DomainError } from '../common/domain-error.js';
 import type { Env } from '../config/env.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { emailTokens, profiles, refreshTokens, users } from '../db/schema.js';
+import { emailTokens, partnerCodes, profiles, refreshTokens, users } from '../db/schema.js';
 import { AuthService } from './auth.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import { TokensService } from './tokens.service.js';
@@ -42,8 +44,9 @@ beforeAll(async () => {
   const users = new UsersService(db);
   tokens = new TokensService(db, config(false));
   verification = new EmailVerificationService(db, { send } as unknown as Mailer, config(false));
-  service = new AuthService(users, tokens, verification, config(false));
-  strict = new AuthService(users, tokens, verification, config(true));
+  const codes = new PartnerCodesService();
+  service = new AuthService(users, tokens, verification, codes, config(false));
+  strict = new AuthService(users, tokens, verification, codes, config(true));
 });
 
 beforeEach(() => {
@@ -68,6 +71,24 @@ async function errorCode(promise: Promise<unknown>) {
 const sessionsOf = (userId: string) =>
   db.select().from(refreshTokens).where(eq(refreshTokens.userId, userId));
 
+const usersWithEmail = (email: string) => db.select().from(users).where(eq(users.email, email));
+
+const codeRow = async (code: string) => {
+  const [row] = await db
+    .select()
+    .from(partnerCodes)
+    .where(eq(partnerCodes.codeHash, hashPartnerCode(code)));
+  return row;
+};
+
+/** A partner sign-up request with the given code. */
+const partnerSignUp = (email: string, code: string) => ({
+  email,
+  password: 'correct horse',
+  name: 'Боря',
+  partner: { company: 'Компания', code },
+});
+
 describe('AuthService.signUp', () => {
   it('creates a student and opens a session for them', async () => {
     const result = await service.signUp({
@@ -83,21 +104,69 @@ describe('AuthService.signUp', () => {
     expect(await sessionsOf(userId)).toHaveLength(1);
     expect(result.expiresIn).toBe(900);
   });
+});
 
-  it('rejects a partner until codes exist (task 3.5): UNICORE_INVALID_CODE, 422, nothing written', async () => {
-    const code = await errorCode(
-      service.signUp({
-        email: 'company@example.test',
-        password: 'correct horse',
-        name: 'Боря',
-        partner: { company: 'Компания', code: 'some-code' },
-      }),
-    );
-    expect(code).toBe('UNICORE_INVALID_CODE');
+describe('AuthService.signUp with a partner code', () => {
+  it('creates a partner with the company, spends the code and opens a session', async () => {
+    const code = await createPartnerCode(db);
+    const result = await service.signUp(partnerSignUp('partner@example.test', code));
+    if (!('accessToken' in result)) throw new Error('expected tokens');
+
+    const userId = await tokens.verifyAccessToken(result.accessToken);
+    const [profile] = await db.select().from(profiles).where(eq(profiles.id, userId));
+    expect(profile).toMatchObject({ accountKind: 'partner', name: 'Боря', company: 'Компания' });
+    expect(await codeRow(code)).toMatchObject({ usedBy: userId, usedAt: expect.any(Date) });
+    expect(await sessionsOf(userId)).toHaveLength(1);
+  });
+
+  it('takes a code once: the second sign-up is UNICORE_INVALID_CODE, 422, with no account', async () => {
+    const code = await createPartnerCode(db);
+    await service.signUp(partnerSignUp('first-partner@example.test', code));
+
+    expect(
+      await errorCode(service.signUp(partnerSignUp('second-partner@example.test', code))),
+    ).toBe('UNICORE_INVALID_CODE');
     expect(errorStatus.UNICORE_INVALID_CODE).toBe(422);
-    expect(await db.select().from(users).where(eq(users.email, 'company@example.test'))).toEqual(
-      [],
+    expect(await usersWithEmail('second-partner@example.test')).toEqual([]);
+  });
+
+  it.each([
+    ['spent', () => createPartnerCode(db, { usedAt: new Date() })],
+    ['expired', () => createPartnerCode(db, { expiresAt: new Date(Date.now() - 1000) })],
+    ['made-up', () => Promise.resolve('0123456789abcdef0123456789abcdef')],
+  ])('turns a %s code away and writes nothing', async (kind, makeCode) => {
+    const email = `${kind}-code@example.test`;
+    expect(await errorCode(service.signUp(partnerSignUp(email, await makeCode())))).toBe(
+      'UNICORE_INVALID_CODE',
     );
+    expect(await usersWithEmail(email)).toEqual([]);
+  });
+
+  it('leaves the code unspent when the email is taken: UNICORE_EMAIL_TAKEN', async () => {
+    const user = await createUser(db);
+    const code = await createPartnerCode(db);
+    expect(await errorCode(service.signUp(partnerSignUp(user.email, code)))).toBe(
+      'UNICORE_EMAIL_TAKEN',
+    );
+    expect(await codeRow(code)).toMatchObject({ usedAt: null, usedBy: null });
+  });
+
+  it('lets one of two parallel sign-ups with one code through', async () => {
+    const code = await createPartnerCode(db);
+    const results = await Promise.allSettled([
+      service.signUp(partnerSignUp('race-a@example.test', code)),
+      service.signUp(partnerSignUp('race-b@example.test', code)),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const [rejected] = results.filter((result) => result.status === 'rejected');
+    expect((rejected.reason as DomainError).code).toBe('UNICORE_INVALID_CODE');
+
+    const accounts = [
+      ...(await usersWithEmail('race-a@example.test')),
+      ...(await usersWithEmail('race-b@example.test')),
+    ];
+    expect(accounts).toHaveLength(1);
+    expect((await codeRow(code)).usedBy).toBe(accounts[0].id);
   });
 });
 
@@ -161,6 +230,28 @@ describe('with AUTH_REQUIRE_EMAIL_VERIFICATION', () => {
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0][0].to).toBe('strict@example.test');
     expect(send.mock.calls[0][0].text).toContain('http://localhost:3000/v1/auth/verify?token=');
+  });
+
+  it('signs a partner up the same way, the code spent with the account', async () => {
+    const code = await createPartnerCode(db);
+    expect(await strict.signUp(partnerSignUp('strict-partner@example.test', code))).toEqual({
+      verificationRequired: true,
+    });
+
+    const [user] = await usersWithEmail('strict-partner@example.test');
+    expect(await sessionsOf(user.id)).toEqual([]);
+    expect((await codeRow(code)).usedBy).toBe(user.id);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0].to).toBe('strict-partner@example.test');
+  });
+
+  it('mails nothing and stores no link when the partner code is invalid', async () => {
+    const email = 'strict-no-code@example.test';
+    expect(
+      await errorCode(strict.signUp(partnerSignUp(email, '0123456789abcdef0123456789abcdef'))),
+    ).toBe('UNICORE_INVALID_CODE');
+    expect(await usersWithEmail(email)).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('turns an unconfirmed email away: UNICORE_EMAIL_NOT_CONFIRMED, 403, no session', async () => {

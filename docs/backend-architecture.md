@@ -291,8 +291,9 @@ sequenceDiagram
   end
 ```
 
-Код — `EmailVerificationService` (`src/auth/email-verification.service.ts`) и страница `src/auth/verify-page.ts`.
+Код — `EmailVerificationService` (`src/auth/email-verification.service.ts`) и страница `src/auth/verify-page.ts`; промокод гасит `PartnerCodesService` (`src/admin/partner-codes.service.ts`).
 
+- Партнёр регистрируется с `partner: { company, code }`. В транзакции регистрации после строк `users` и `profiles` (профиль партнёра с компанией) `PartnerCodesService.redeem` гасит код одним запросом: `update partner_codes set used_at, used_by where code_hash = sha256(lower(trim(code))) and used_at is null and expires_at > now() returning`. Пустой результат — 422 `UNICORE_INVALID_CODE`, транзакция откатывается вместе с аккаунтом. Из двух одновременных регистраций с одним кодом вторая ждёт блокировку строки и после повторной проверки `used_at is null` не находит её. Код гасится после вставки пользователя, потому что на него ссылается `used_by`; поэтому при занятой почте (409 `UNICORE_EMAIL_TAKEN`) код остаётся непогашенным.
 - Токен ссылки — 32 случайных байта в base64url; в `email_tokens` — sha256, назначение `verify_email`, срок 24 часа. При регистрации он пишется в той же транзакции, что аккаунт и профиль (колбэк `inTransaction` у `UsersService.create`).
 - Письмо уходит в фоне после коммита: ответ не ждёт SMTP, а время ответа не выдаёт, есть ли аккаунт. Ошибка отправки пишется в лог с id пользователя, без ссылки; пользователь просит письмо ещё раз. Ссылка строится из `PUBLIC_BASE_URL`.
 - `GET /v1/auth/verify` — страница для браузера: подтверждено — 200 «Почта подтверждена»; почта уже подтверждена (повторный переход или почтовый сканер, открывший ссылку первым) — 200 «Почта уже подтверждена», ничего не меняется; ссылка просрочена — 410; неизвестна — 404. Без `token` — 422 JSON по схеме контракта. Заголовки `Cache-Control: no-store` и `Referrer-Policy: no-referrer` — адрес содержит токен.
@@ -642,14 +643,15 @@ apps/api/
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
     snapshot/           сервис и snapshot.queries.ts
-    admin/              промокоды, AdminGuard
+    admin/              admin.module.ts; partner-codes.service.ts — хеш промокода и погашение при регистрации
+                        партнёра; позже — выдача промокодов, AdminGuard
     mail/               mail.options.ts — транспорт @nestjs/mail из MAIL_TRANSPORT: SMTP или лог
     health/
     cli/                admin-grant.ts, admin-revoke.ts, photos-cleanup.ts
   seed/                 сидер и наборы (этап 6)
   drizzle/              сгенерированные SQL-миграции
   test/                 e2e-тесты; app.ts — createTestApp (с mailbox — InMemoryMailTransport), users.ts — createUser
-                        (пароль testPassword) и authHeader
+                        (пароль testPassword) и authHeader; partner-codes.ts — createPartnerCode
   drizzle.config.ts
   nest-cli.json
   vitest.config.ts

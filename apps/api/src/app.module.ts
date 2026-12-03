@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailModule } from '@nestjs/mail';
 import { LoggerModule } from 'nestjs-pino';
+import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { loggerParams } from './common/logger.params.js';
 import { type Env, envSchema } from './config/env.js';
@@ -35,6 +36,7 @@ import { mailOptions } from './mail/mail.options.js';
     DatabaseModule,
     HealthModule,
     AuthModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

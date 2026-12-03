@@ -12,11 +12,13 @@ import {
   verifyPasswordOrDummy,
 } from './password.js';
 
-/** A new student account. The name comes checked by the schema (1–40 after trim). */
+/** A new account. The name and the company come checked by the schema (after trim). */
 export interface NewAccount {
   email: string;
   password: string;
   name: string;
+  /** A partner account of this company; a student account without it. */
+  company?: string;
 }
 
 /** What a sign-in presents: the portal is the kind of account the user chose on the screen. */
@@ -36,9 +38,10 @@ export class UsersService implements OnModuleInit {
   }
 
   /**
-   * Creates a student with a profile in one transaction. Throws UNICORE_WEAK_PASSWORD
-   * and UNICORE_EMAIL_TAKEN; the email is stored normalized. `inTransaction` runs in the same
-   * transaction after the profile (the email confirmation link): if it throws, there is no account.
+   * Creates a student, or a partner when there is a company, with a profile in one transaction.
+   * Throws UNICORE_WEAK_PASSWORD and UNICORE_EMAIL_TAKEN; the email is stored normalized.
+   * `inTransaction` runs in the same transaction after the profile (the partner code, the email
+   * confirmation link): if it throws, there is no account.
    */
   async create(
     account: NewAccount,
@@ -58,7 +61,14 @@ export class UsersService implements OnModuleInit {
         .onConflictDoNothing({ target: users.email })
         .returning({ id: users.id });
       if (!user) throw new DomainError('UNICORE_EMAIL_TAKEN');
-      await tx.insert(profiles).values({ id: user.id, accountKind: 'student', name: account.name });
+      // A partner without a company is turned away by the CHECK profiles_partner_check.
+      await tx
+        .insert(profiles)
+        .values(
+          account.company === undefined
+            ? { id: user.id, accountKind: 'student', name: account.name }
+            : { id: user.id, accountKind: 'partner', name: account.name, company: account.company },
+        );
       await inTransaction?.(tx, user.id);
       return user.id;
     });

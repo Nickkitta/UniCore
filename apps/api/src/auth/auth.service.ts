@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { SignInRequest, SignUpRequest, SignUpResponse, Tokens } from '@unicore/shared';
+import { PartnerCodesService } from '../admin/partner-codes.service.js';
 import { DomainError } from '../common/domain-error.js';
 import type { Env } from '../config/env.js';
 import { EmailVerificationService } from './email-verification.service.js';
@@ -16,32 +17,38 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly tokens: TokensService,
     private readonly verification: EmailVerificationService,
+    private readonly partnerCodes: PartnerCodesService,
     config: ConfigService<Env, true>,
   ) {
     this.requireVerifiedEmail = config.get('AUTH_REQUIRE_EMAIL_VERIFICATION', { infer: true });
   }
 
   /**
-   * A student account. With AUTH_REQUIRE_EMAIL_VERIFICATION it gets a confirmation email and
-   * no session yet; otherwise a session right away.
+   * A student account, or a partner account with a code from an administrator. With
+   * AUTH_REQUIRE_EMAIL_VERIFICATION it gets a confirmation email and no session yet;
+   * otherwise a session right away.
    */
   async signUp(request: SignUpRequest): Promise<SignUpResponse> {
-    // Partner codes come with task 3.5. Until then no code is valid, and a partner must not
-    // silently become a student: the same answer an unknown code will get.
-    if (request.partner) throw new DomainError('UNICORE_INVALID_CODE');
-    const account = { email: request.email, password: request.password, name: request.name };
+    const { partner } = request;
+    const account = {
+      email: request.email,
+      password: request.password,
+      name: request.name,
+      company: partner?.company,
+    };
 
-    if (!this.requireVerifiedEmail) {
-      const { id } = await this.users.create(account);
-      return this.tokens.issue(id);
-    }
-
-    let token = '';
-    // The link is stored with the account: no account without a link, no link without an account.
+    /** The confirmation link token, issued only with AUTH_REQUIRE_EMAIL_VERIFICATION. */
+    let linkToken: string | undefined;
+    // One transaction: the code is spent and the link is stored with the account. An invalid
+    // code leaves no account, a taken email leaves the code unspent.
     const user = await this.users.create(account, async (tx, userId) => {
-      token = await this.verification.issue(tx, userId);
+      // After the user row: used_by refers to it.
+      if (partner) await this.partnerCodes.redeem(tx, partner.code, userId);
+      if (this.requireVerifiedEmail) linkToken = await this.verification.issue(tx, userId);
     });
-    this.verification.sendLink(user, token);
+
+    if (linkToken === undefined) return this.tokens.issue(user.id);
+    this.verification.sendLink(user, linkToken);
     return { verificationRequired: true };
   }
 

@@ -1,8 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
+import { hashPartnerCode } from '../src/admin/partner-codes.service.js';
 import { TokensService } from '../src/auth/tokens.service.js';
-import { emailTokens, profiles, refreshTokens, users } from '../src/db/schema.js';
+import { emailTokens, partnerCodes, profiles, refreshTokens, users } from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
+import { createPartnerCode } from './partner-codes.js';
 import { createUser, testPassword } from './users.js';
 
 describe('/v1/auth', () => {
@@ -73,17 +75,57 @@ describe('/v1/auth', () => {
       expect(response.body.error.code).toBe('UNICORE_EMAIL_TAKEN');
     });
 
-    it('does not register a partner yet (task 3.5): 422 UNICORE_INVALID_CODE, no account', async () => {
-      const response = await post('sign-up', {
-        email: 'company@example.test',
-        password: 'correct horse',
-        name: 'Боря',
-        partner: { company: 'Компания', code: 'some-code' },
-      }).expect(422);
-      expect(response.body.error.code).toBe('UNICORE_INVALID_CODE');
-      expect(
-        await t.db.select().from(users).where(eq(users.email, 'company@example.test')),
-      ).toEqual([]);
+    describe('with a partner code', () => {
+      const partnerSignUp = (email: string, code: string) =>
+        post('sign-up', {
+          email,
+          password: 'correct horse',
+          name: ' Боря ',
+          partner: { company: ' Компания ', code: ` ${code.toUpperCase()} ` },
+        });
+
+      it('creates a partner who signs in only through the partner portal: 201', async () => {
+        const code = await createPartnerCode(t.db);
+        const response = await partnerSignUp('company@example.test', code).expect(201);
+        expect(response.body).toEqual(tokensShape);
+
+        const userId = decodeJwt(response.body.accessToken as string).sub as string;
+        const [profile] = await t.db.select().from(profiles).where(eq(profiles.id, userId));
+        expect(profile).toMatchObject({
+          accountKind: 'partner',
+          name: 'Боря',
+          company: 'Компания',
+        });
+        const [spent] = await t.db
+          .select()
+          .from(partnerCodes)
+          .where(eq(partnerCodes.codeHash, hashPartnerCode(code)));
+        expect(spent.usedBy).toBe(userId);
+
+        const credentials = { email: 'company@example.test', password: 'correct horse' };
+        await post('sign-in', { ...credentials, portal: 'partner' }).expect(200);
+        const student = await post('sign-in', { ...credentials, portal: 'student' }).expect(403);
+        expect(student.body.error.code).toBe('UNICORE_WRONG_PORTAL');
+      });
+
+      it('takes a code once; a spent, expired or made-up code is 422 UNICORE_INVALID_CODE, no account', async () => {
+        const once = await createPartnerCode(t.db);
+        await partnerSignUp('once@example.test', once).expect(201);
+        const invalid = {
+          'again@example.test': once,
+          'spent@example.test': await createPartnerCode(t.db, { usedAt: new Date() }),
+          'expired@example.test': await createPartnerCode(t.db, {
+            expiresAt: new Date(Date.now() - 1000),
+          }),
+          'made-up@example.test': '0123456789abcdef0123456789abcdef',
+        };
+
+        for (const [email, code] of Object.entries(invalid)) {
+          const response = await partnerSignUp(email, code).expect(422);
+          expect(response.body.error.code).toBe('UNICORE_INVALID_CODE');
+          expect(await t.db.select().from(users).where(eq(users.email, email))).toEqual([]);
+        }
+      });
     });
 
     it('rejects a request without a body: 422 UNICORE_INVALID_INPUT', async () => {
