@@ -25,6 +25,7 @@ import {
   verifyEmailQuerySchema,
 } from '@unicore/shared';
 import type { Response } from 'express';
+import { Public } from '../common/public.decorator.js';
 import { AuthService } from './auth.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
 import { AuthThrottlerGuard, sessionRateLimit } from './rate-limits.js';
@@ -35,10 +36,11 @@ import { verifyPage } from './verify-page.js';
  * /v1/auth/*. Sign-up answers 201 (an account is created), sign-in and refresh 200,
  * sign-out and resend-verification 204; verify answers a browser with an HTML page.
  * Every route is rate limited by IP and, with an email in the body, by email: 429
- * UNICORE_RATE_LIMIT (rate-limits.ts). The routes stay open when the global AuthGuard
- * arrives (task 3.8).
+ * UNICORE_RATE_LIMIT (rate-limits.ts). All of them are open: they are how a client gets
+ * its tokens, and the link from the email is opened in a browser.
  */
 @Controller('auth')
+@Public()
 @UseGuards(AuthThrottlerGuard)
 export class AuthController {
   constructor(

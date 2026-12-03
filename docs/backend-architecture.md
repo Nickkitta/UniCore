@@ -302,10 +302,11 @@ sequenceDiagram
 
 ### Доступ к адресам
 
-- Глобальный `AuthGuard` проверяет `Authorization: Bearer` на всех адресах и кладёт в запрос `{ userId }`.
-- `@Public()` снимает проверку: `health`, `sign-in`, `sign-up`, `refresh`, `sign-out`, `resend-verification`, `verify` и `GET /v1/files/:id` — у последнего вместо токена подпись в ссылке.
+- Глобальный `AuthGuard` (`src/auth/auth.guard.ts`, `APP_GUARD` в `AuthModule`) проверяет `Authorization: Bearer <токен>` на всех адресах и кладёт в запрос `{ userId }`; контроллер получает его через `@CurrentUser()` (`src/common/current-user.decorator.ts`). Схема `Bearer` — без учёта регистра, токен — одно слово; нет заголовка, другая схема или токен не прошёл `verifyAccessToken` — 401 `UNICORE_AUTH_REQUIRED`. Свой guard, а не первый пакет Nest `@nestjs/authentication`: тот сам выдаёт токены, ведёт сессии и хеширует пароли и заменил бы весь этот раздел (решение 03.12.2026).
+- Guard работает до pipe: запрос без токена получает 401, даже если тело или параметры неверны, — тело чужого запроса не разбирается. На неизвестный адрес guard не срабатывает: там 404 `UNICORE_NOT_FOUND`. Глобальный guard идёт раньше guards контроллера, в том числе `AuthThrottlerGuard`.
+- `@Public()` (`src/common/public.decorator.ts`) снимает проверку — токен на таком адресе не читается вовсе: `health`, `sign-in`, `sign-up`, `refresh`, `sign-out`, `resend-verification`, `verify` и `GET /v1/files/:id` — у последнего вместо токена подпись в ссылке.
 - `@AdminOnly()` с `AdminGuard` закрывает `/v1/admin/*`.
-- Тест 3.8 обходит маршруты из метаданных контроллеров, поэтому новый адрес без `@Public()` автоматически попадает под проверку.
+- Тест 3.8 (`test/auth-guard.e2e-spec.ts`) обходит маршруты из метаданных контроллеров (`test/routes.ts`), поэтому новый адрес без `@Public()` автоматически попадает под проверку, а новый открытый адрес нужно явно добавить в список ожидаемых открытых.
 
 ## 6. База данных
 
@@ -638,7 +639,7 @@ apps/api/
     app.module.ts
     config/env.ts       zod-схема окружения и тип Env
     common/             InputValidationPipe, DomainError, ApiExceptionFilter, logger.params.ts (pino-http и маскировка),
-                        позже — @Public, @CurrentUser, @AdminOnly
+                        public.decorator.ts — @Public, current-user.decorator.ts — @CurrentUser; позже — @AdminOnly
     db/                 schema.ts; database.ts — открытие Postgres или PGlite, миграции при старте, типы Db и Tx;
                         database.module.ts — DatabaseModule поверх DrizzleModule из @nestjs/drizzle
     auth/               password.ts — argon2id, минимальная длина, проверка с заглушкой; users.service.ts — аккаунт с профилем
@@ -646,7 +647,7 @@ apps/api/
                         tokens.service.ts — сессии и ротация refresh-токенов; email-verification.service.ts — ссылки
                         подтверждения, письма, повторная отправка; verify-page.ts — HTML-страница ссылки;
                         auth.service.ts — регистрация и вход; auth.controller.ts — /v1/auth/*; rate-limits.ts —
-                        лимиты частоты и AuthThrottlerGuard; позже — AuthGuard
+                        лимиты частоты и AuthThrottlerGuard; auth.guard.ts — глобальный AuthGuard
     profile/
     activities/
     rooms/
@@ -664,7 +665,8 @@ apps/api/
   seed/                 сидер и наборы (этап 6)
   drizzle/              сгенерированные SQL-миграции
   test/                 e2e-тесты; app.ts — createTestApp (с mailbox — InMemoryMailTransport), users.ts — createUser
-                        (пароль testPassword) и authHeader; partner-codes.ts — createPartnerCode
+                        (пароль testPassword) и authHeader; partner-codes.ts — createPartnerCode; routes.ts —
+                        listRoutes, маршруты приложения из метаданных контроллеров
   drizzle.config.ts
   nest-cli.json
   vitest.config.ts

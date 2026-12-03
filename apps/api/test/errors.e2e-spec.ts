@@ -10,10 +10,12 @@ import {
 } from '@nestjs/common';
 import { errorMessages } from '@unicore/shared';
 import { DomainError } from '../src/common/domain-error.js';
+import { Public } from '../src/common/public.decorator.js';
 import { createTestApp, type TestApp } from './app.js';
 
-/** Throws what services, guards and Nest packages throw in stages 3–5. */
+/** Throws what services, guards and Nest packages throw in stages 3–5. Open: not about access. */
 @Controller('test-errors')
+@Public()
 class ProbeController {
   @Get('domain')
   domain() {

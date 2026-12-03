@@ -6,10 +6,15 @@ import {
   type VerifyEmailQuery,
   verifyEmailQuerySchema,
 } from '@unicore/shared';
+import { Public } from '../src/common/public.decorator.js';
 import { createTestApp, type TestApp } from './app.js';
 
-/** A route of the shape the real controllers get in stages 3–5, to check the global pipe. */
+/**
+ * A route of the shape the real controllers get in stages 3–5, to check the global pipe.
+ * Open: AuthGuard runs before the pipes and would answer 401 first.
+ */
 @Controller('test-probe')
+@Public()
 class ProbeController {
   @Post(':id')
   @HttpCode(200)

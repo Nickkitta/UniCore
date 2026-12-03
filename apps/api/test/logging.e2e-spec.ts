@@ -3,12 +3,15 @@ import { Body, Controller, Get, HttpCode, Logger, Post } from '@nestjs/common';
 import { PARAMS_PROVIDER_TOKEN } from 'nestjs-pino';
 import { DomainError } from '../src/common/domain-error.js';
 import { loggerParams } from '../src/common/logger.params.js';
+import { Public } from '../src/common/public.decorator.js';
 import { createTestApp, type TestApp } from './app.js';
 
 // This file builds a single app: nestjs-pino keeps one pino-http instance per process,
 // made from the params of the first app, so a second app here would log to the same stream.
 
+// Open, so a made-up Authorization header reaches the log instead of a 401.
 @Controller('test-logs')
+@Public()
 class ProbeController {
   private readonly logger = new Logger('Probe');
 

@@ -1,9 +1,12 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { HealthResponse } from '@unicore/shared';
 import type { Response } from 'express';
+import { Public } from '../common/public.decorator.js';
 import { HealthService } from './health.service.js';
 
+/** Open: the container healthcheck and external monitoring call it without a token. */
 @Controller('health')
+@Public()
 export class HealthController {
   // Injected by type, without @Inject: this only works when the compiler emits
   // decorator metadata, so the health e2e test also guards the build setup.
