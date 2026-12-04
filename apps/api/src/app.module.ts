@@ -11,6 +11,7 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { mailOptions } from './mail/mail.options.js';
+import { ProfileModule } from './profile/profile.module.js';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { mailOptions } from './mail/mail.options.js';
     HealthModule,
     AuthModule,
     AdminModule,
+    ProfileModule,
   ],
 })
 export class AppModule {}

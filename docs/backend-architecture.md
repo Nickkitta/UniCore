@@ -467,6 +467,8 @@ erDiagram
 
 Список тегов не дублируется в CHECK: источник — `eventTags` в `packages/shared`, и база не должна расходиться с ним при изменении справочника.
 
+Правило партнёра `ProfileService` проверяет и сам, до записи, чтобы ответить 422, а не 500 от CHECK. Поле чужого типа аккаунта может быть только пустым: у партнёра — институт, курс и группа, у студента — компания и её описание. Иначе ответ — 422 `UNICORE_INVALID_INPUT`. Пустые строки допустимы, поэтому клиент может прислать профиль целиком.
+
 ### Индексы
 
 - `activities (created_at desc, id)` — порядок ленты; `(host_id)`, `(organization_id)`, `(starts_at)`.
@@ -648,7 +650,8 @@ apps/api/
                         подтверждения, письма, повторная отправка; verify-page.ts — HTML-страница ссылки;
                         auth.service.ts — регистрация и вход; auth.controller.ts — /v1/auth/*; rate-limits.ts —
                         лимиты частоты и AuthThrottlerGuard; auth.guard.ts — глобальный AuthGuard
-    profile/
+    profile/            profile.controller.ts — PATCH /v1/profile; profile.service.ts — правка своего профиля
+                        в транзакции: поля по типу аккаунта, пара институт–группа по groups, интересы без повторов
     activities/
     rooms/
     photos/             загрузка, раздача, подпись ссылок, уборка
