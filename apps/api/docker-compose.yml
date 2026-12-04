@@ -32,6 +32,9 @@ services:
     ports:
       # All interfaces, so a phone in the same network can reach it.
       - '3000:3000'
+    volumes:
+      # The uploaded photos (PHOTOS_DIR, .local/photos by default) outlive the container.
+      - photos:/app/apps/api/.local/photos
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,3 +57,4 @@ services:
 
 volumes:
   pgdata:
+  photos:

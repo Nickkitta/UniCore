@@ -12,6 +12,7 @@ import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { mailOptions } from './mail/mail.options.js';
+import { PhotosModule } from './photos/photos.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { SnapshotModule } from './snapshot/snapshot.module.js';
@@ -52,6 +53,7 @@ import { StorageModule } from './storage/storage.module.js';
     ActivitiesModule,
     SnapshotModule,
     RoomsModule,
+    PhotosModule,
   ],
 })
 export class AppModule {}

@@ -31,8 +31,10 @@ COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/drizzle apps/api/drizzle
 
 WORKDIR /app/apps/api
-# PGlite folder when DATABASE_URL is not set; the compose file uses Postgres instead.
-RUN mkdir -p .local && chown node:node .local
+# PGlite folder when DATABASE_URL is not set (the compose file uses Postgres instead) and the
+# photos (PHOTOS_DIR). An empty named volume mounted on .local/photos copies the folder with
+# its owner, so the server can write there as node.
+RUN mkdir -p .local/photos && chown -R node:node .local
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=5 \

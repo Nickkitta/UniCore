@@ -1,6 +1,16 @@
 import { z } from 'zod';
 
-/** POST /v1/photos: one JPEG as multipart; the id goes to `photoIds` of the new activity. */
+/** The multipart field of POST /v1/photos that carries the file. */
+export const photoUploadField = 'file';
+
+/** The largest photo, 5 MiB: as the Supabase bucket allowed. Over it: 413 UNICORE_FILE_TOO_LARGE. */
+export const maxPhotoBytes = 5 * 1024 * 1024;
+
+/**
+ * POST /v1/photos: one JPEG of up to `maxPhotoBytes` in the multipart field `photoUploadField`
+ * (201). The server checks the JPEG signature, not the Content-Type: anything else is 422
+ * UNICORE_INVALID_INPUT. The id goes to `photoIds` of the new activity.
+ */
 export const uploadPhotoResponseSchema = z.object({ id: z.string() });
 export type UploadPhotoResponse = z.infer<typeof uploadPhotoResponseSchema>;
 
