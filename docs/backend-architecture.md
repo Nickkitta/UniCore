@@ -590,7 +590,7 @@ sequenceDiagram
 | `ACCESS_TTL`, `REFRESH_TTL`       | `15m`, `30d`            | сроки токенов: целое и `s`, `m`, `h` или `d`, без единицы — секунды; для проверки 7.7 — `ACCESS_TTL=60s`                                                                                            |
 | `FILES_SECRET`                    | обязательна             | подпись ссылок на фото, отдельно от `JWT_SECRET`                                                                                                                                                    |
 | `PUBLIC_BASE_URL`                 | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
-| `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов                                                                                                                                                                                      |
+| `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
 | `MAIL_TRANSPORT`                  | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
 | `SMTP_URL`, `MAIL_FROM`           | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
@@ -629,6 +629,8 @@ sequenceDiagram
 | клиент              | `apiClient` и `httpRepository` с подменённым `fetch`    | Vitest в `apps/mobile`                                       |
 | браузерные сценарии | интерфейс против подменённых ответов нового API         | Playwright                                                   |
 
+`createTestApp()` держит почту и файлы приложения в памяти: письма — в `mailbox`, файлы — в `files` (`MemoryFileStorage` вместо `FileStorage` на диске). Диск проверяют тесты `DiskFileStorage` во временном каталоге и `test/storage.e2e-spec.ts`.
+
 Сценарии `tests/database.test.ts` (проверки Supabase) повторены на HTTP под теми же именами: `test/database-scenarios.e2e-spec.ts` и `test/moderation.e2e-spec.ts`; список соответствия — в заметке к этапу 4 плана миграции. Корневой тест уходит на этапе 9 вместе с Supabase.
 
 PGlite — один процесс и одно соединение, поэтому блокировки в нём не конкурируют: для 4.10 нужен настоящий Postgres из `docker-compose.dev.yml`. Тест — `src/activities/activities.concurrency.spec.ts`, он идёт в обычном `vitest run` и без `TEST_DATABASE_URL` пропускается, сообщив в выводе, как его запустить. `TEST_DATABASE_URL` указывает на сервер: тест создаёт на нём временную базу `unicore_test_…`, применяет миграции и удаляет её после себя (роли нужно право создавать базы). Запуск: `docker compose -f apps/api/docker-compose.dev.yml up -d --wait`, затем `TEST_DATABASE_URL=postgres://unicore:unicore@localhost:5432/unicore npm -w apps/api test`.
@@ -663,7 +665,10 @@ apps/api/
                         100 сообщений; сообщение — под FOR SHARE по событию; помощники и исключение — под
                         FOR UPDATE по событию
     photos/             загрузка, раздача, подпись ссылок, уборка
-    storage/            драйверы диска и памяти
+    storage/            file-storage.ts — абстрактный FileStorage (put / get / delete; он же токен внедрения) и
+                        правило ключа: id фото, UUID в нижнем регистре, — никаких путей и расхождений регистра;
+                        disk-file-storage.ts — файл <PHOTOS_DIR>/<key>, запись через .incoming и rename;
+                        memory-file-storage.ts — Map для тестов; storage.module.ts — глобальный StorageModule
     snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции
                         repeatable read только для чтения, формулы hostInfo и attendees; snapshot.queries.ts — запросы
     admin/              admin.module.ts; admins.service.ts — выдача и снятие прав администратора, isAdmin;

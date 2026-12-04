@@ -71,6 +71,8 @@ const envObject = z.object({
   ),
   // Relative to the working directory (apps/api for npm -w scripts); `memory://` keeps the data in memory.
   PGLITE_DIR: z.string().min(1).default('.local/pgdata'),
+  // The photo files, relative to the working directory like PGLITE_DIR; created at startup.
+  PHOTOS_DIR: z.string().min(1).default('.local/photos'),
   // pino level; the e2e tests run with `silent`.
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Sign-in only after the link from the confirmation email has been opened.

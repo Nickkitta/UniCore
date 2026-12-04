@@ -15,6 +15,7 @@ import { mailOptions } from './mail/mail.options.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { SnapshotModule } from './snapshot/snapshot.module.js';
+import { StorageModule } from './storage/storage.module.js';
 
 @Module({
   imports: [
@@ -42,6 +43,8 @@ import { SnapshotModule } from './snapshot/snapshot.module.js';
     // Global: the counters for AuthThrottlerGuard, which only AuthController uses.
     ThrottlerModule.forRoot(authThrottlerOptions),
     DatabaseModule,
+    // Global: FileStorage on PHOTOS_DIR. Tests replace it with MemoryFileStorage.
+    StorageModule,
     HealthModule,
     AuthModule,
     AdminModule,

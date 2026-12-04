@@ -22,6 +22,7 @@ describe('envSchema', () => {
       CORS_ORIGINS: ['http://localhost:8081'],
       TRUST_PROXY: false,
       PGLITE_DIR: '.local/pgdata',
+      PHOTOS_DIR: '.local/photos',
       LOG_LEVEL: 'info',
       AUTH_REQUIRE_EMAIL_VERIFICATION: false,
       PUBLIC_BASE_URL: 'http://localhost:3000',
