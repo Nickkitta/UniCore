@@ -305,7 +305,7 @@ sequenceDiagram
 - Глобальный `AuthGuard` (`src/auth/auth.guard.ts`, `APP_GUARD` в `AuthModule`) проверяет `Authorization: Bearer <токен>` на всех адресах и кладёт в запрос `{ userId }`; контроллер получает его через `@CurrentUser()` (`src/common/current-user.decorator.ts`). Схема `Bearer` — без учёта регистра, токен — одно слово; нет заголовка, другая схема или токен не прошёл `verifyAccessToken` — 401 `UNICORE_AUTH_REQUIRED`. Свой guard, а не первый пакет Nest `@nestjs/authentication`: тот сам выдаёт токены, ведёт сессии и хеширует пароли и заменил бы весь этот раздел (решение 03.12.2026).
 - Guard работает до pipe: запрос без токена получает 401, даже если тело или параметры неверны, — тело чужого запроса не разбирается. На неизвестный адрес guard не срабатывает: там 404 `UNICORE_NOT_FOUND`. Глобальный guard идёт раньше guards контроллера, в том числе `AuthThrottlerGuard`.
 - `@Public()` (`src/common/public.decorator.ts`) снимает проверку — токен на таком адресе не читается вовсе: `health`, `sign-in`, `sign-up`, `refresh`, `sign-out`, `resend-verification`, `verify` и `GET /v1/files/:id` — у последнего вместо токена подпись в ссылке.
-- `@AdminOnly()` с `AdminGuard` закрывает `/v1/admin/*`.
+- `@AdminOnly()` с `AdminGuard` (`src/admin/admin.guard.ts`) закрывает `/v1/admin/*`: guard работает после глобального `AuthGuard`, читает право из `admins` на каждый запрос (токен ролей не несёт, поэтому `admin:revoke` действует сразу) и отвечает не-администратору 403 `UNICORE_FORBIDDEN`.
 - Тест 3.8 (`test/auth-guard.e2e-spec.ts`) обходит маршруты из метаданных контроллеров (`test/routes.ts`), поэтому новый адрес без `@Public()` автоматически попадает под проверку, а новый открытый адрес нужно явно добавить в список ожидаемых открытых.
 
 ## 6. База данных
@@ -641,7 +641,7 @@ apps/api/
     app.module.ts
     config/env.ts       zod-схема окружения и тип Env
     common/             InputValidationPipe, DomainError, ApiExceptionFilter, logger.params.ts (pino-http и маскировка),
-                        public.decorator.ts — @Public, current-user.decorator.ts — @CurrentUser; позже — @AdminOnly
+                        public.decorator.ts — @Public, current-user.decorator.ts — @CurrentUser
     db/                 schema.ts; database.ts — открытие Postgres или PGlite, миграции при старте, типы Db и Tx;
                         database.module.ts — DatabaseModule поверх DrizzleModule из @nestjs/drizzle
     auth/               password.ts — argon2id, минимальная длина, проверка с заглушкой; users.service.ts — аккаунт с профилем
@@ -664,8 +664,9 @@ apps/api/
     snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции
                         repeatable read только для чтения, формулы hostInfo и attendees; snapshot.queries.ts — запросы
     admin/              admin.module.ts; admins.service.ts — выдача и снятие прав администратора, isAdmin;
-                        partner-codes.service.ts — хеш промокода и погашение при регистрации партнёра;
-                        позже — выдача промокодов, AdminGuard
+                        partner-codes.service.ts — хеш промокода, выдача и погашение при регистрации партнёра;
+                        admin.guard.ts — AdminGuard и @AdminOnly (в admin/, а не в common/: common не зависит
+                        от функциональных модулей); admin.controller.ts — POST /v1/admin/partner-codes
     mail/               mail.options.ts — транспорт @nestjs/mail из MAIL_TRANSPORT: SMTP или лог
     health/
     cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest

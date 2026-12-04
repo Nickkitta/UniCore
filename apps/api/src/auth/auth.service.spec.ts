@@ -44,7 +44,7 @@ beforeAll(async () => {
   const users = new UsersService(db);
   tokens = new TokensService(db, config(false));
   verification = new EmailVerificationService(db, { send } as unknown as Mailer, config(false));
-  const codes = new PartnerCodesService();
+  const codes = new PartnerCodesService(db);
   service = new AuthService(users, tokens, verification, codes, config(false));
   strict = new AuthService(users, tokens, verification, codes, config(true));
 });

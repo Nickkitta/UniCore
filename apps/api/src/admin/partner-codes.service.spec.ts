@@ -8,11 +8,11 @@ import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
 import { partnerCodes } from '../db/schema.js';
-import { hashPartnerCode, PartnerCodesService } from './partner-codes.service.js';
+import { hashPartnerCode, PartnerCodesService, partnerCodeTtlMs } from './partner-codes.service.js';
 
 let client: PGlite;
 let db: Db;
-const service = new PartnerCodesService();
+let service: PartnerCodesService;
 
 // The service on its own, without Nest: an in-memory PGlite with the migrations applied.
 beforeAll(async () => {
@@ -20,6 +20,7 @@ beforeAll(async () => {
   const pglite = drizzle({ client });
   await migrate(pglite, { migrationsFolder });
   db = pglite;
+  service = new PartnerCodesService(db);
 });
 
 afterAll(async () => {
@@ -105,5 +106,43 @@ describe('PartnerCodesService.redeem', () => {
     const user = await createUser(db, { kind: 'partner' });
     const code = await createPartnerCode(db);
     expect(await redeem(`  ${code.toUpperCase()} `, user.id)).toBe('ok');
+  });
+});
+
+describe('PartnerCodesService.issue', () => {
+  const now = new Date('2026-12-04T12:00:00Z');
+
+  it('issues a code of 32 hex characters, a new one every time', async () => {
+    const admin = await createUser(db, { admin: true });
+    const first = await service.issue(admin.id, now);
+    const second = await service.issue(admin.id, now);
+    expect(first.code).toMatch(/^[0-9a-f]{32}$/);
+    expect(second.code).toMatch(/^[0-9a-f]{32}$/);
+    expect(second.code).not.toBe(first.code);
+  });
+
+  it('stores only the hash, with the administrator and a week to live', async () => {
+    const admin = await createUser(db, { admin: true });
+    const { code } = await service.issue(admin.id, now);
+    expect(await codeRow(code)).toEqual({
+      codeHash: hashPartnerCode(code),
+      issuedBy: admin.id,
+      usedBy: null,
+      expiresAt: new Date(now.getTime() + partnerCodeTtlMs),
+      usedAt: null,
+    });
+    expect(partnerCodeTtlMs).toBe(7 * 24 * 60 * 60 * 1000);
+    const rows = await db.select().from(partnerCodes);
+    expect(JSON.stringify(rows)).not.toContain(code);
+  });
+
+  it('issues a code that a partner spends once, and that expires in a week', async () => {
+    const admin = await createUser(db, { admin: true });
+    const partner = await createUser(db, { kind: 'partner' });
+    const { code } = await service.issue(admin.id, now);
+    const late = new Date(now.getTime() + partnerCodeTtlMs);
+    expect(await redeem(code, partner.id, late)).toBe('UNICORE_INVALID_CODE');
+    expect(await redeem(code, partner.id, now)).toBe('ok');
+    expect(await redeem(code, partner.id, now)).toBe('UNICORE_INVALID_CODE');
   });
 });
