@@ -657,7 +657,8 @@ apps/api/
                         запись и отмена под SELECT … FOR UPDATE по событию; закладки под FOR SHARE
     rooms/              rooms.controller.ts — GET …/room, POST …/messages; rooms.service.ts — roomAccess (организатор
                         или участник, иначе UNICORE_ROOM_DENIED), состав для организатора и помощников, последние
-                        100 сообщений; сообщение — под FOR SHARE по событию; позже — помощники и исключение
+                        100 сообщений; сообщение — под FOR SHARE по событию; помощники и исключение — под
+                        FOR UPDATE по событию
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
     snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции

@@ -4,21 +4,22 @@ import type { EventRoomResponse } from '@unicore/shared';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db, Tx } from '../db/database.js';
-import { activities, messages, participants, profiles } from '../db/schema.js';
+import { activities, exclusions, messages, participants, profiles, saved } from '../db/schema.js';
 
 /** How many of the latest messages a room shows. */
 export const roomMessageLimit = 100;
 
 /** Who the user is in the room of an event. */
 export interface RoomRole {
+  hostId: string;
   isHost: boolean;
   isCohost: boolean;
 }
 
 /**
- * The room of an event: the host and the participants talk there, and the host and the
- * cohosts see who joined. Cohosts and removals (4.8) come next. The only module that writes
- * `messages`.
+ * The room of an event: the host and the participants talk there, the host and the cohosts
+ * see who joined and remove members, the host appoints cohosts. The only module that writes
+ * `messages` and `exclusions`.
  */
 @Injectable()
 export class RoomsService {
@@ -54,6 +55,60 @@ export class RoomsService {
       await tx.insert(messages).values({ activityId, authorId: userId, body });
     });
   }
+
+  /**
+   * Makes a participant a cohost or takes the role away; a repeat changes nothing. Only the
+   * host does it, and not to themselves: UNICORE_ROOM_DENIED. A target that isn't a
+   * participant: UNICORE_NOT_FOUND.
+   */
+  async setCohost(actorId: string, activityId: string, targetId: string, enabled: boolean) {
+    await this.db.transaction(async (tx) => {
+      const role = await roomAccess(tx, activityId, actorId, 'update');
+      if (!role.isHost || targetId === role.hostId) throw new DomainError('UNICORE_ROOM_DENIED');
+      const updated = await tx
+        .update(participants)
+        .set({ isCohost: enabled })
+        .where(membership(activityId, targetId))
+        .returning({ userId: participants.userId });
+      if (updated.length === 0) throw new DomainError('UNICORE_NOT_FOUND');
+    });
+  }
+
+  /**
+   * Removes a participant from the event: their seat, cohost role and bookmark go, and the
+   * event disappears for them. The host removes anyone, a cohost only ordinary participants;
+   * nobody removes the host or themselves: UNICORE_ROOM_DENIED. A target that isn't a
+   * participant: UNICORE_NOT_FOUND.
+   */
+  async removeMember(actorId: string, activityId: string, targetId: string) {
+    await this.db.transaction(async (tx) => {
+      // FOR UPDATE: joining (4.4) waits for it, bookmarks (4.5) and messages (4.7) hold a
+      // share lock, so none of them can slip in for the removed user after this.
+      const role = await roomAccess(tx, activityId, actorId, 'update');
+      if (targetId === role.hostId || targetId === actorId) {
+        throw new DomainError('UNICORE_ROOM_DENIED');
+      }
+      const [target] = await tx
+        .select({ isCohost: participants.isCohost })
+        .from(participants)
+        .where(membership(activityId, targetId));
+      if (!role.isHost && (!role.isCohost || target?.isCohost)) {
+        throw new DomainError('UNICORE_ROOM_DENIED');
+      }
+      if (!target) throw new DomainError('UNICORE_NOT_FOUND');
+
+      await tx.delete(participants).where(membership(activityId, targetId));
+      await tx.insert(exclusions).values({ activityId, userId: targetId }).onConflictDoNothing();
+      await tx
+        .delete(saved)
+        .where(and(eq(saved.activityId, activityId), eq(saved.userId, targetId)));
+    });
+  }
+}
+
+/** The participant row of the user in the event. */
+function membership(activityId: string, userId: string) {
+  return and(eq(participants.activityId, activityId), eq(participants.userId, userId));
 }
 
 /**
@@ -73,14 +128,15 @@ export async function roomAccess(
     .where(eq(activities.id, activityId));
   const [activity] = lock ? await query.for(lock) : await query;
   if (!activity) throw new DomainError('UNICORE_ROOM_DENIED');
-  if (activity.hostId === userId) return { isHost: true, isCohost: false };
+  const { hostId } = activity;
+  if (hostId === userId) return { hostId, isHost: true, isCohost: false };
 
   const [member] = await tx
     .select({ isCohost: participants.isCohost })
     .from(participants)
-    .where(and(eq(participants.activityId, activityId), eq(participants.userId, userId)));
+    .where(membership(activityId, userId));
   if (!member) throw new DomainError('UNICORE_ROOM_DENIED');
-  return { isHost: false, isCohost: member.isCohost };
+  return { hostId, isHost: false, isCohost: member.isCohost };
 }
 
 /** The participants, cohosts first, then in the order they joined; names only. */

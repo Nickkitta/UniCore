@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser, type TestUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { activities, exclusions, messages, participants } from '../db/schema.js';
+import { activities, exclusions, messages, participants, saved } from '../db/schema.js';
 import { roomMessageLimit, RoomsService } from './rooms.service.js';
 
 let client: PGlite;
@@ -199,5 +199,156 @@ describe('RoomsService.room', () => {
     const text = JSON.stringify(await service.room(host.id, event));
     expect(text).not.toContain(member.email);
     expect(text).not.toContain('Секретное описание');
+  });
+});
+
+/** Participants with their roles, exclusions and bookmarks of the event, for before/after checks. */
+async function stateOf(activityId: string) {
+  const byUser = (a: { userId: string }, b: { userId: string }) => a.userId.localeCompare(b.userId);
+  const members = await db
+    .select({ userId: participants.userId, isCohost: participants.isCohost })
+    .from(participants)
+    .where(eq(participants.activityId, activityId));
+  const excluded = await db
+    .select({ userId: exclusions.userId })
+    .from(exclusions)
+    .where(eq(exclusions.activityId, activityId));
+  const bookmarks = await db
+    .select({ userId: saved.userId })
+    .from(saved)
+    .where(eq(saved.activityId, activityId));
+  return {
+    participants: members.sort(byUser),
+    exclusions: excluded.sort(byUser),
+    saved: bookmarks.sort(byUser),
+  };
+}
+
+/** The code of the DomainError, after checking that the event's rows didn't change. */
+async function rejectedWith(activityId: string, action: () => Promise<unknown>) {
+  const before = await stateOf(activityId);
+  const code = await errorCode(action());
+  expect(await stateOf(activityId)).toEqual(before);
+  return code;
+}
+
+/** An event with a host, a cohost and two ordinary members, and an outsider. */
+async function moderatedEvent() {
+  const host = await createUser(db);
+  const cohost = await createUser(db);
+  const member = await createUser(db);
+  const other = await createUser(db);
+  const outsider = await createUser(db);
+  const event = await createEvent(host.id);
+  await join(event, [{ user: cohost, isCohost: true }, { user: member }, { user: other }]);
+  return { host, cohost, member, other, outsider, event };
+}
+
+describe('RoomsService.setCohost', () => {
+  it('lets the host appoint a participant and take the role away, repeats included', async () => {
+    const { host, member, event } = await moderatedEvent();
+    const roleOf = async () =>
+      (await stateOf(event)).participants.find((row) => row.userId === member.id)?.isCohost;
+
+    await service.setCohost(host.id, event, member.id, true);
+    await service.setCohost(host.id, event, member.id, true);
+    expect(await roleOf()).toBe(true);
+    await service.setCohost(host.id, event, member.id, false);
+    await service.setCohost(host.id, event, member.id, false);
+    expect(await roleOf()).toBe(false);
+  });
+
+  it('denies anyone but the host, and the host about themselves', async () => {
+    const { host, cohost, member, other, outsider, event } = await moderatedEvent();
+    for (const actor of [cohost, member, outsider]) {
+      const code = await rejectedWith(event, () =>
+        service.setCohost(actor.id, event, other.id, true),
+      );
+      expect(code).toBe('UNICORE_ROOM_DENIED');
+    }
+    expect(await rejectedWith(event, () => service.setCohost(host.id, event, host.id, true))).toBe(
+      'UNICORE_ROOM_DENIED',
+    );
+    expect(await errorCode(service.setCohost(host.id, randomUUID(), member.id, true))).toBe(
+      'UNICORE_ROOM_DENIED',
+    );
+  });
+
+  it('answers UNICORE_NOT_FOUND for a target that is not a participant', async () => {
+    const { host, outsider, event } = await moderatedEvent();
+    for (const target of [outsider.id, randomUUID()]) {
+      expect(await rejectedWith(event, () => service.setCohost(host.id, event, target, true))).toBe(
+        'UNICORE_NOT_FOUND',
+      );
+    }
+  });
+});
+
+describe('RoomsService.removeMember', () => {
+  it('lets the host remove a cohost: the seat, the role and the bookmark go', async () => {
+    const { host, cohost, member, other, event } = await moderatedEvent();
+    await db.insert(saved).values([
+      { activityId: event, userId: cohost.id },
+      { activityId: event, userId: member.id },
+    ]);
+
+    await service.removeMember(host.id, event, cohost.id);
+    const state = await stateOf(event);
+    expect(state.participants.map((row) => row.userId).sort()).toEqual(
+      [member.id, other.id].sort(),
+    );
+    expect(state.exclusions).toEqual([{ userId: cohost.id }]);
+    // Another user's bookmark of the same event stays.
+    expect(state.saved).toEqual([{ userId: member.id }]);
+    expect(await errorCode(service.room(cohost.id, event))).toBe('UNICORE_ROOM_DENIED');
+  });
+
+  it('lets a cohost remove an ordinary participant', async () => {
+    const { cohost, member, event } = await moderatedEvent();
+    await service.removeMember(cohost.id, event, member.id);
+    expect((await stateOf(event)).exclusions).toEqual([{ userId: member.id }]);
+  });
+
+  it('denies a cohost removing a cohost, themselves or the host', async () => {
+    const { host, cohost, member, event } = await moderatedEvent();
+    await service.setCohost(host.id, event, member.id, true);
+    for (const target of [member, cohost, host]) {
+      const code = await rejectedWith(event, () =>
+        service.removeMember(cohost.id, event, target.id),
+      );
+      expect(code, target.id).toBe('UNICORE_ROOM_DENIED');
+    }
+  });
+
+  it('denies the host removing themselves', async () => {
+    const { host, event } = await moderatedEvent();
+    expect(await rejectedWith(event, () => service.removeMember(host.id, event, host.id))).toBe(
+      'UNICORE_ROOM_DENIED',
+    );
+  });
+
+  it('denies an ordinary member, an outsider and a missing event', async () => {
+    const { member, other, outsider, event } = await moderatedEvent();
+    for (const actor of [member, outsider]) {
+      const code = await rejectedWith(event, () => service.removeMember(actor.id, event, other.id));
+      expect(code).toBe('UNICORE_ROOM_DENIED');
+    }
+    expect(await errorCode(service.removeMember(member.id, randomUUID(), other.id))).toBe(
+      'UNICORE_ROOM_DENIED',
+    );
+  });
+
+  it('answers UNICORE_NOT_FOUND for a target that is not a participant', async () => {
+    const { host, cohost, member, outsider, event } = await moderatedEvent();
+    await service.removeMember(host.id, event, member.id);
+    // An outsider, and the user already removed.
+    for (const target of [outsider, member]) {
+      for (const actor of [host, cohost]) {
+        const code = await rejectedWith(event, () =>
+          service.removeMember(actor.id, event, target.id),
+        );
+        expect(code).toBe('UNICORE_NOT_FOUND');
+      }
+    }
   });
 });
