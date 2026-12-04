@@ -1,22 +1,33 @@
 import { envSchema } from './env.js';
 
-const secret = 'x'.repeat(32);
+const secrets = { JWT_SECRET: 'x'.repeat(32), FILES_SECRET: 'y'.repeat(32) };
 
 describe('envSchema', () => {
-  it('names a missing JWT_SECRET', () => {
+  it('names a missing JWT_SECRET and FILES_SECRET', () => {
     const result = envSchema.safeParse({});
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain('JWT_SECRET');
+    expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual(
+      expect.arrayContaining(['JWT_SECRET', 'FILES_SECRET']),
+    );
   });
 
-  it('rejects a short JWT_SECRET', () => {
-    expect(envSchema.safeParse({ JWT_SECRET: 'short' }).success).toBe(false);
+  it('rejects a short JWT_SECRET or FILES_SECRET', () => {
+    expect(envSchema.safeParse({ ...secrets, JWT_SECRET: 'short' }).success).toBe(false);
+    expect(envSchema.safeParse({ ...secrets, FILES_SECRET: 'short' }).success).toBe(false);
+  });
+
+  it('wants FILES_SECRET to differ from JWT_SECRET', () => {
+    const result = envSchema.safeParse({ ...secrets, FILES_SECRET: secrets.JWT_SECRET });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ path: ['FILES_SECRET'], message: 'must differ from JWT_SECRET' }),
+    ]);
   });
 
   it('applies defaults', () => {
-    expect(envSchema.parse({ JWT_SECRET: secret })).toEqual({
+    expect(envSchema.parse({ ...secrets })).toEqual({
       PORT: 3000,
-      JWT_SECRET: secret,
+      ...secrets,
       ACCESS_TTL: 900,
       REFRESH_TTL: 2_592_000,
       CORS_ORIGINS: ['http://localhost:8081'],
@@ -32,15 +43,14 @@ describe('envSchema', () => {
 
   it('reads the email verification flag as true or false only', () => {
     const parse = (value: string) =>
-      envSchema.safeParse({ JWT_SECRET: secret, AUTH_REQUIRE_EMAIL_VERIFICATION: value });
+      envSchema.safeParse({ ...secrets, AUTH_REQUIRE_EMAIL_VERIFICATION: value });
     expect(parse('true').data?.AUTH_REQUIRE_EMAIL_VERIFICATION).toBe(true);
     expect(parse('false').data?.AUTH_REQUIRE_EMAIL_VERIFICATION).toBe(false);
     expect(parse('yes').success).toBe(false);
   });
 
   it('takes the base of email links without a trailing slash', () => {
-    const parse = (value: string) =>
-      envSchema.safeParse({ JWT_SECRET: secret, PUBLIC_BASE_URL: value });
+    const parse = (value: string) => envSchema.safeParse({ ...secrets, PUBLIC_BASE_URL: value });
     expect(parse('https://api.unicore.example/').data?.PUBLIC_BASE_URL).toBe(
       'https://api.unicore.example',
     );
@@ -51,14 +61,14 @@ describe('envSchema', () => {
   });
 
   it('needs SMTP_URL and MAIL_FROM to send mail through SMTP', () => {
-    const missing = envSchema.safeParse({ JWT_SECRET: secret, MAIL_TRANSPORT: 'smtp' });
+    const missing = envSchema.safeParse({ ...secrets, MAIL_TRANSPORT: 'smtp' });
     expect(missing.error?.issues.map((issue) => issue.path.join('.'))).toEqual([
       'SMTP_URL',
       'MAIL_FROM',
     ]);
 
     const smtp = {
-      JWT_SECRET: secret,
+      ...secrets,
       MAIL_TRANSPORT: 'smtp',
       SMTP_URL: 'smtps://user:secret@smtp.example.com',
       MAIL_FROM: 'UniCore <no-reply@unicore.example>',
@@ -72,32 +82,30 @@ describe('envSchema', () => {
     );
     // Empty values, as in .env.example, mean "not set".
     expect(envSchema.safeParse({ ...smtp, MAIL_FROM: '' }).success).toBe(false);
-    const unset = envSchema.parse({ JWT_SECRET: secret, SMTP_URL: '', MAIL_FROM: '' });
+    const unset = envSchema.parse({ ...secrets, SMTP_URL: '', MAIL_FROM: '' });
     expect([unset.SMTP_URL, unset.MAIL_FROM]).toEqual([undefined, undefined]);
   });
 
   it('accepts only pino log levels', () => {
-    expect(envSchema.parse({ JWT_SECRET: secret, LOG_LEVEL: 'silent' }).LOG_LEVEL).toBe('silent');
-    expect(envSchema.safeParse({ JWT_SECRET: secret, LOG_LEVEL: 'verbose' }).success).toBe(false);
+    expect(envSchema.parse({ ...secrets, LOG_LEVEL: 'silent' }).LOG_LEVEL).toBe('silent');
+    expect(envSchema.safeParse({ ...secrets, LOG_LEVEL: 'verbose' }).success).toBe(false);
   });
 
   it('accepts only a Postgres DATABASE_URL', () => {
     const url = 'postgres://unicore:secret@localhost:5432/unicore';
-    expect(envSchema.parse({ JWT_SECRET: secret, DATABASE_URL: url }).DATABASE_URL).toBe(url);
+    expect(envSchema.parse({ ...secrets, DATABASE_URL: url }).DATABASE_URL).toBe(url);
     expect(
-      envSchema.safeParse({ JWT_SECRET: secret, DATABASE_URL: 'postgresql://localhost/unicore' })
-        .success,
+      envSchema.safeParse({ ...secrets, DATABASE_URL: 'postgresql://localhost/unicore' }).success,
     ).toBe(true);
     expect(
-      envSchema.safeParse({ JWT_SECRET: secret, DATABASE_URL: 'mysql://localhost/unicore' })
-        .success,
+      envSchema.safeParse({ ...secrets, DATABASE_URL: 'mysql://localhost/unicore' }).success,
     ).toBe(false);
-    expect(envSchema.parse({ JWT_SECRET: secret, DATABASE_URL: '' }).DATABASE_URL).toBeUndefined();
+    expect(envSchema.parse({ ...secrets, DATABASE_URL: '' }).DATABASE_URL).toBeUndefined();
   });
 
   it('parses the port and the list of origins', () => {
     const env = envSchema.parse({
-      JWT_SECRET: secret,
+      ...secrets,
       PORT: '4000',
       CORS_ORIGINS: ' http://localhost:8081 , https://unicore.example ,',
     });
@@ -106,23 +114,21 @@ describe('envSchema', () => {
   });
 
   it('passes the proxy address to Express and refuses a blanket true', () => {
-    expect(envSchema.parse({ JWT_SECRET: secret, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe(
-      'loopback',
-    );
-    expect(envSchema.safeParse({ JWT_SECRET: secret, TRUST_PROXY: 'true' }).success).toBe(false);
+    expect(envSchema.parse({ ...secrets, TRUST_PROXY: 'loopback' }).TRUST_PROXY).toBe('loopback');
+    expect(envSchema.safeParse({ ...secrets, TRUST_PROXY: 'true' }).success).toBe(false);
   });
 
   it('turns token lifetimes into seconds', () => {
-    const env = envSchema.parse({ JWT_SECRET: secret, ACCESS_TTL: '60s', REFRESH_TTL: '12h' });
+    const env = envSchema.parse({ ...secrets, ACCESS_TTL: '60s', REFRESH_TTL: '12h' });
     expect(env.ACCESS_TTL).toBe(60);
     expect(env.REFRESH_TTL).toBe(43_200);
-    expect(envSchema.parse({ JWT_SECRET: secret, ACCESS_TTL: '900' }).ACCESS_TTL).toBe(900);
+    expect(envSchema.parse({ ...secrets, ACCESS_TTL: '900' }).ACCESS_TTL).toBe(900);
   });
 
   it('parses again what ConfigModule writes back to process.env', () => {
     // ConfigModule copies parsed strings, numbers and booleans into process.env; a second
     // parse (the tests' authHeader, another app in the same process) must give the same values.
-    const first = envSchema.parse({ JWT_SECRET: secret });
+    const first = envSchema.parse({ ...secrets });
     const written = Object.fromEntries(
       Object.entries(first)
         .filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
@@ -134,7 +140,7 @@ describe('envSchema', () => {
   it.each(['0', '0m', 'abc', '1w', '15 m', '-5m', '1.5h', ''])(
     'names ACCESS_TTL when it is %j',
     (value) => {
-      const result = envSchema.safeParse({ JWT_SECRET: secret, ACCESS_TTL: value });
+      const result = envSchema.safeParse({ ...secrets, ACCESS_TTL: value });
       expect(result.success).toBe(false);
       expect(result.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['ACCESS_TTL']);
     },

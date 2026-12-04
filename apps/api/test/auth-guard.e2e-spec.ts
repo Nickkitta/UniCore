@@ -47,6 +47,8 @@ const expectedOpenRoutes = [
   'POST /v1/auth/sign-out',
   'POST /v1/auth/resend-verification',
   'GET /v1/auth/verify',
+  // A photo by a signed link: the signature stands for the token.
+  `GET /v1/files/${routeParamValue}`,
   'GET /v1/test-auth/open',
 ];
 

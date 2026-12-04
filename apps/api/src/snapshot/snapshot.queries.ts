@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, notExists, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, notExists, sql } from 'drizzle-orm';
 import type { Tx } from '../db/database.js';
 import {
   activities,
@@ -7,6 +7,7 @@ import {
   groups,
   organizations,
   participants,
+  photos,
   profiles,
   saved,
   users,
@@ -110,6 +111,26 @@ export function visibleActivities(tx: Tx, userId: string) {
       ),
     )
     .orderBy(desc(activities.createdAt), asc(activities.id));
+}
+
+/**
+ * The photos of the given events, each event's in their order: a map from the event's id to
+ * the ids of its photos. Nothing to read for no events.
+ */
+export async function activityPhotos(tx: Tx, activityIds: string[]) {
+  const byActivity = new Map<string, string[]>();
+  if (activityIds.length === 0) return byActivity;
+  const rows = await tx
+    .select({ id: photos.id, activityId: photos.activityId })
+    .from(photos)
+    .where(inArray(photos.activityId, activityIds))
+    .orderBy(asc(photos.activityId), asc(photos.position));
+  for (const row of rows) {
+    // The filter has excluded the photos not attached.
+    const activityId = row.activityId as string;
+    byActivity.set(activityId, [...(byActivity.get(activityId) ?? []), row.id]);
+  }
+  return byActivity;
 }
 
 /** Ids of the events the user joined. */

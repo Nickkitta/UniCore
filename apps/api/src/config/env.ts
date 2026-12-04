@@ -54,6 +54,8 @@ export const consoleMailFrom = 'UniCore <no-reply@example.com>';
 const envObject = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters long'),
+  // Signs the links to the photos; a secret of its own, not JWT_SECRET.
+  FILES_SECRET: z.string().min(32, 'must be at least 32 characters long'),
   // Lifetimes of the access and refresh tokens, in seconds once parsed.
   ACCESS_TTL: duration('15m'),
   REFRESH_TTL: duration('30d'),
@@ -90,6 +92,14 @@ const envObject = z.object({
 });
 
 export const envSchema = envObject.superRefine((env, ctx) => {
+  // One leaked secret must not give away the other: a token signer couldn't forge photo links.
+  if (env.FILES_SECRET === env.JWT_SECRET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['FILES_SECRET'],
+      message: 'must differ from JWT_SECRET',
+    });
+  }
   if (env.MAIL_TRANSPORT !== 'smtp') return;
   for (const key of ['SMTP_URL', 'MAIL_FROM'] as const) {
     if (env[key] === undefined) {

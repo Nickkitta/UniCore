@@ -8,9 +8,9 @@
 # The server answers on http://localhost:3000/v1/health. The ${...} settings below come from the
 # shell or from apps/api/.env (Compose reads .env next to this file), e.g. for a phone:
 #   PUBLIC_BASE_URL=http://192.168.1.20:3000
-# The database, the JWT secret and the mail transport are always the ones set here.
+# The database, the secrets and the mail transport are always the ones set here.
 #
-# Local testing only: the JWT secret and the database password are public.
+# Local testing only: the secrets and the database password are public.
 # Postgres is not published to the host, so it does not clash with docker-compose.dev.yml.
 name: unicore-local
 
@@ -22,6 +22,7 @@ services:
     environment:
       DATABASE_URL: postgres://unicore:unicore@postgres:5432/unicore
       JWT_SECRET: local-testing-only-this-secret-is-public-in-git
+      FILES_SECRET: local-testing-only-this-files-secret-is-public-too
       ACCESS_TTL: ${ACCESS_TTL:-15m}
       REFRESH_TTL: ${REFRESH_TTL:-30d}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}

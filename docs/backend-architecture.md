@@ -561,7 +561,7 @@ sequenceDiagram
 
 Если создание события не удалось, загруженные фото остаются неприкреплёнными, и через 24 часа их удаляет уборка (`@nestjs/schedule` и команда `photos:cleanup`). Сначала удаляется строка, потом файл: файл без строки безвреден, а строка без файла дала бы битую ссылку.
 
-**Подписанная ссылка:** `sig = base64url(HMAC-SHA256(FILES_SECRET, id + "." + exp))`. `exp` округляется вверх до начала следующего часа плюс час. Поэтому снимки, которые приложение запрашивает каждые 15 секунд, в течение часа отдают одну и ту же ссылку, и картинка берётся из кеша, а не скачивается заново. Ответ файла — `Cache-Control: private, max-age=3600` и `X-Content-Type-Options: nosniff`.
+**Подписанная ссылка:** `sig = base64url(HMAC-SHA256(FILES_SECRET, id + "." + exp))`. `exp` — начало часа через один: ссылка, выданная в 14:00–14:59, действует до 16:00, то есть больше часа и не больше двух. Поэтому снимки, которые приложение запрашивает каждые 15 секунд, в течение часа отдают одну и ту же ссылку, и картинка берётся из кеша, а не скачивается заново. Ответ файла — `Cache-Control: private, max-age=3600` и `X-Content-Type-Options: nosniff`. Сначала проверяется подпись (403 `UNICORE_BAD_SIGNATURE`), потом база: неприкреплённое фото не отдаётся никому, даже с верной подписью (404) — ссылки на него не выдаются. В логе запросов подпись маскируется (`sig=[Redacted]`).
 
 ### 7.3 Снимок
 
@@ -587,7 +587,7 @@ sequenceDiagram
 | `PGLITE_DIR`                      | `.local/pgdata`         | файлы PGlite для разработки, путь от текущего каталога (`apps/api` у скриптов `npm -w`); `memory://` — база в памяти, так в тестах                                                                  |
 | `JWT_SECRET`                      | обязательна             | подпись токенов доступа, не короче 32 символов                                                                                                                                                      |
 | `ACCESS_TTL`, `REFRESH_TTL`       | `15m`, `30d`            | сроки токенов: целое и `s`, `m`, `h` или `d`, без единицы — секунды; для проверки 7.7 — `ACCESS_TTL=60s`                                                                                            |
-| `FILES_SECRET`                    | обязательна             | подпись ссылок на фото, отдельно от `JWT_SECRET`                                                                                                                                                    |
+| `FILES_SECRET`                    | обязательна             | подпись ссылок на фото, не короче 32 символов и не равна `JWT_SECRET`                                                                                                                               |
 | `PUBLIC_BASE_URL`                 | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
 | `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
@@ -667,13 +667,15 @@ apps/api/
                         FOR UPDATE по событию
     photos/             photos.controller.ts — POST /v1/photos (FileInterceptor: поле file, в памяти, до 5 МиБ);
                         photos.service.ts — upload: сигнатура JPEG (jpeg.ts), файл в FileStorage, потом строка
-                        photos (при ошибке файл удаляется); позже — раздача, подпись ссылок, уборка
+                        photos (при ошибке файл удаляется), read — файл по ссылке: подпись, затем прикреплено ли фото;
+                        photo-links.ts — PhotoLinks: url и verify, exp — начало часа через один;
+                        files.controller.ts — GET /v1/files/:id (@Public, по подписи); позже — уборка
     storage/            file-storage.ts — абстрактный FileStorage (put / get / delete; он же токен внедрения) и
                         правило ключа: id фото, UUID в нижнем регистре, — никаких путей и расхождений регистра;
                         disk-file-storage.ts — файл <PHOTOS_DIR>/<key>, запись через .incoming и rename;
                         memory-file-storage.ts — Map для тестов; storage.module.ts — глобальный StorageModule
     snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции
-                        repeatable read только для чтения, формулы hostInfo и attendees; snapshot.queries.ts — запросы
+                        repeatable read только для чтения, формулы hostInfo и attendees, photoUrls через PhotoLinks; snapshot.queries.ts — запросы
     admin/              admin.module.ts; admins.service.ts — выдача и снятие прав администратора, isAdmin;
                         partner-codes.service.ts — хеш промокода, выдача и погашение при регистрации партнёра;
                         admin.guard.ts — AdminGuard и @AdminOnly (в admin/, а не в common/: common не зависит

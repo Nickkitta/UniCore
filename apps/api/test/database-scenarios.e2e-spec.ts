@@ -252,8 +252,8 @@ describe('PostgreSQL migration and permissions', () => {
       priceRub: 500,
       coordinates: { latitude: 48.7, longitude: 44.5 },
     };
-    // The author uploads a photo; someone else can't put it on their event. Who reads the file
-    // is checked by the signed links (5.4); that an attached photo can't be deleted, by 5.6.
+    // The author uploads a photo; someone else can't put it on their event. Once attached, others
+    // read it by the signed links of the snapshot (below); that it can't be deleted is 5.6.
     const upload = await t
       .http()
       .post('/v1/photos')
@@ -291,13 +291,18 @@ describe('PostgreSQL migration and permissions', () => {
     expect(await patchProfile(other, { theme: 'forest' })).toBe('ok');
     const snapshot = await snapshotOf(author);
     expect(snapshot.profile.theme).toBe('light');
-    expect(snapshot.activities.find((item) => item.id === id)).toMatchObject({
+    const event = snapshot.activities.find((item) => item.id === id);
+    expect(event).toMatchObject({
       priceRub: 500,
       coordinates: { latitude: 48.7, longitude: 44.5 },
-      // The signed links come in 5.4.
-      photoUrls: [],
     });
-    expect((await snapshotOf(other)).profile.theme).toBe('forest');
+    // The photo, once attached, can be read by others: by the signed link of their snapshot.
+    expect(event?.photoUrls).toHaveLength(1);
+    const seen = await snapshotOf(other);
+    expect(seen.profile.theme).toBe('forest');
+    const link = new URL(seen.activities.find((item) => item.id === id)?.photoUrls?.[0] ?? '');
+    expect(link.pathname).toBe(`/v1/files/${photo}`);
+    expect((await t.http().get(`${link.pathname}${link.search}`)).status).toBe(200);
   });
 
   it('denies anonymous reads and RPC calls', async () => {

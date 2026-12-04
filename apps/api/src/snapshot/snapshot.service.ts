@@ -3,7 +3,9 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import type { AccountKind, Category, SnapshotResponse, ThemeId } from '@unicore/shared';
 import { DomainError } from '../common/domain-error.js';
 import type { Db } from '../db/database.js';
+import { PhotoLinks } from '../photos/photo-links.js';
 import {
+  activityPhotos,
   allGroups,
   joinedIds,
   ownOrganizations,
@@ -25,10 +27,16 @@ type SnapshotActivity = SnapshotResponse['activities'][number];
  */
 @Injectable()
 export class SnapshotService {
-  constructor(@InjectDrizzle() private readonly db: Db) {}
+  constructor(
+    @InjectDrizzle() private readonly db: Db,
+    private readonly links: PhotoLinks,
+  ) {}
 
-  /** Throws UNICORE_AUTH_REQUIRED if the account was deleted while its token is still valid. */
-  async load(userId: string): Promise<SnapshotResponse> {
+  /**
+   * Throws UNICORE_AUTH_REQUIRED if the account was deleted while its token is still valid.
+   * The photo links are the same for the whole hour of `now`.
+   */
+  async load(userId: string, now = new Date()): Promise<SnapshotResponse> {
     // One read-only snapshot of the database: the counts and the lists agree with each other.
     return this.db.transaction(
       async (tx) => {
@@ -37,6 +45,10 @@ export class SnapshotService {
         const groups = await allGroups(tx);
         const organizations = await ownOrganizations(tx, userId);
         const activities = await visibleActivities(tx, userId);
+        const photoIds = await activityPhotos(
+          tx,
+          activities.map((activity) => activity.id),
+        );
         const joined = await joinedIds(tx, userId);
         const saved = await savedIds(tx, userId);
 
@@ -60,7 +72,12 @@ export class SnapshotService {
           },
           groups,
           organizations,
-          activities: activities.map(toActivity),
+          activities: activities.map((activity) =>
+            toActivity(
+              activity,
+              (photoIds.get(activity.id) ?? []).map((id) => this.links.url(id, now)),
+            ),
+          ),
           joinedIds: joined,
           savedIds: saved,
         };
@@ -70,8 +87,11 @@ export class SnapshotService {
   }
 }
 
-/** An event as the feed shows it. Partner events carry the company instead of a community. */
-function toActivity(row: ActivityRow): SnapshotActivity {
+/**
+ * An event as the feed shows it, with the signed links to its photos. Partner events carry the
+ * company instead of a community.
+ */
+function toActivity(row: ActivityRow, photoUrls: string[]): SnapshotActivity {
   const byPartner = row.hostKind === 'partner';
   return {
     id: row.id,
@@ -97,8 +117,7 @@ function toActivity(row: ActivityRow): SnapshotActivity {
     organizationName: byPartner ? row.hostCompany : row.organizationName,
     partnerBadge: byPartner ? (row.partnerBadge ?? defaultPartnerBadge) : null,
     companyAbout: byPartner ? row.hostCompanyAbout : null,
-    // Signed links to the photos come with uploads (5.4); until then no event has any.
-    photoUrls: [],
+    photoUrls,
   };
 }
 

@@ -1,21 +1,48 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { maxPhotoBytes, photoUploadField, type UploadPhotoResponse } from '@unicore/shared';
-import { eq } from 'drizzle-orm';
+import {
+  type FileQuery,
+  maxPhotoBytes,
+  photoUploadField,
+  type UploadPhotoResponse,
+} from '@unicore/shared';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db } from '../db/database.js';
 import { photos, profiles } from '../db/schema.js';
 import { FileStorage } from '../storage/file-storage.js';
 import { isJpeg } from './jpeg.js';
+import { PhotoLinks } from './photo-links.js';
 
-/** Photos of events: upload now; attaching (5.3), signed links (5.4) and cleanup (5.5) later. */
+/**
+ * Photos of events: upload, and the files by signed links. ActivitiesService attaches them
+ * (5.3); cleanup comes in 5.5.
+ */
 @Injectable()
 export class PhotosService {
   constructor(
     @InjectDrizzle() private readonly db: Db,
     private readonly files: FileStorage,
+    private readonly links: PhotoLinks,
   ) {}
+
+  /**
+   * The file of a photo by a signed link. Throws UNICORE_BAD_SIGNATURE (a wrong signature or
+   * an expired link; checked before the database, so ids can't be probed without a link) and
+   * UNICORE_NOT_FOUND (no such photo, or one not attached to an event: no link is ever issued
+   * for those, not even to the owner).
+   */
+  async read(id: string, { exp, sig }: FileQuery, now = new Date()): Promise<Buffer> {
+    if (!this.links.verify(id, exp, sig, now)) throw new DomainError('UNICORE_BAD_SIGNATURE');
+    const [photo] = await this.db
+      .select({ id: photos.id })
+      .from(photos)
+      .where(and(eq(photos.id, id), isNotNull(photos.activityId)));
+    const data = photo && (await this.files.get(id));
+    if (!data) throw new DomainError('UNICORE_NOT_FOUND');
+    return data;
+  }
 
   /**
    * Stores a photo of the user, not attached to an event yet, and returns its id. Throws

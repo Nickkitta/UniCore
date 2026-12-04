@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { ConfigService } from '@nestjs/config';
 import { snapshotSchema } from '@unicore/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -12,13 +13,26 @@ import {
   groups,
   organizations,
   participants,
+  photos,
   saved,
 } from '../db/schema.js';
+import { PhotoLinks } from '../photos/photo-links.js';
 import { attendees, hostInfo, SnapshotService } from './snapshot.service.js';
 
 let client: PGlite;
 let db: Db;
 let service: SnapshotService;
+const links = new PhotoLinks(
+  new ConfigService({
+    FILES_SECRET: 'snapshot-test-files-secret-of-32-characters',
+    PUBLIC_BASE_URL: 'https://unicore.example',
+  }),
+);
+/** The moment of the snapshots that check links: 15 seconds into an hour. */
+const now = new Date('2026-12-05T14:00:15Z');
+/** The photos of `events.club` in their order, and one of the hidden event. */
+let clubPhotos: string[];
+let hiddenPhoto: string;
 
 // One set of data for the whole file: the snapshot shows every event in the database, so
 // the tests below add no events of their own.
@@ -43,7 +57,7 @@ beforeAll(async () => {
   const pglite = drizzle({ client });
   await migrate(pglite, { migrationsFolder });
   db = pglite;
-  service = new SnapshotService(db);
+  service = new SnapshotService(db, links);
 
   host = await createUser(db, {
     name: 'Аня',
@@ -145,6 +159,20 @@ beforeAll(async () => {
     { activityId: events.hidden, userId: stranger.id },
   ]);
   await db.insert(exclusions).values({ activityId: events.hidden, userId: viewer.id });
+
+  // Inserted out of order: the snapshot sorts them by position. One photo isn't attached.
+  const photo = async (values: Partial<typeof photos.$inferInsert> = {}) => {
+    const [row] = await db
+      .insert(photos)
+      .values({ ownerId: host.id, sizeBytes: 100, ...values })
+      .returning({ id: photos.id });
+    return row.id;
+  };
+  const second = await photo({ activityId: events.club, position: 1 });
+  const first = await photo({ activityId: events.club, position: 0 });
+  clubPhotos = [first, second];
+  hiddenPhoto = await photo({ activityId: events.hidden, position: 0 });
+  await photo();
 });
 
 afterAll(async () => {
@@ -161,7 +189,7 @@ describe('SnapshotService.load', () => {
       location: event.location,
       photoUrls: [],
     };
-    expect(await service.load(viewer.id)).toEqual({
+    expect(await service.load(viewer.id, now)).toEqual({
       version: 1,
       session: true,
       profile: {
@@ -243,6 +271,7 @@ describe('SnapshotService.load', () => {
           organizationName: 'Клуб настольных игр',
           partnerBadge: null,
           companyAbout: null,
+          photoUrls: clubPhotos.map((id) => links.url(id, now)),
         },
         {
           ...common,
@@ -324,6 +353,49 @@ describe('SnapshotService.load', () => {
     const error = await service.load(randomUUID()).catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(DomainError);
     expect((error as DomainError).code).toBe('UNICORE_AUTH_REQUIRED');
+  });
+});
+
+describe('photo links in the snapshot', () => {
+  const photoUrlsOf = async (at: Date) => {
+    const snapshot = await service.load(viewer.id, at);
+    return snapshot.activities.find((activity) => activity.id === events.club)?.photoUrls;
+  };
+
+  it('signs every photo of an event, in their order', async () => {
+    const urls = (await photoUrlsOf(now)) ?? [];
+    expect(urls).toHaveLength(2);
+    urls.forEach((value, index) => {
+      const url = new URL(value);
+      expect(url.origin + url.pathname).toBe(
+        `https://unicore.example/v1/files/${clubPhotos[index]}`,
+      );
+      const exp = Number(url.searchParams.get('exp'));
+      expect(links.verify(clubPhotos[index], exp, url.searchParams.get('sig') ?? '', now)).toBe(
+        true,
+      );
+    });
+  });
+
+  it('gives every user the same links: they sign the photo, not the viewer', async () => {
+    const seen = await service.load(stranger.id, now);
+    expect(seen.activities.find((activity) => activity.id === events.club)?.photoUrls).toEqual(
+      await photoUrlsOf(now),
+    );
+  });
+
+  it('gives the same links for snapshots 15 seconds apart, and new ones the next hour', async () => {
+    const first = await photoUrlsOf(now);
+    expect(await photoUrlsOf(new Date(now.getTime() + 15_000))).toEqual(first);
+    expect(await photoUrlsOf(new Date('2026-12-05T14:59:59Z'))).toEqual(first);
+    expect(await photoUrlsOf(new Date('2026-12-05T15:00:00Z'))).not.toEqual(first);
+  });
+
+  it('shows no photo of a hidden event and none that is not attached', async () => {
+    const text = JSON.stringify(await service.load(viewer.id, now));
+    expect(text).not.toContain(hiddenPhoto);
+    const urls = (await service.load(viewer.id, now)).activities.flatMap((a) => a.photoUrls ?? []);
+    expect(urls).toHaveLength(2);
   });
 });
 

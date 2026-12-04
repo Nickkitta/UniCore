@@ -92,7 +92,7 @@ docker compose -f apps/api/docker-compose.dev.yml up -d --wait
 # with it, the tests also check concurrent joins (skipped otherwise); they make and drop a throwaway database
 TEST_DATABASE_URL=postgres://unicore:unicore@localhost:5432/unicore npm -w apps/api test
 
-# the server and Postgres in Docker for testers, no Node needed (public JWT secret: local only)
+# the server and Postgres in Docker for testers, no Node needed (public secrets: local only)
 docker compose -f apps/api/docker-compose.yml up -d --build --wait
 ```
 
