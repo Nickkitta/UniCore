@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailModule } from '@nestjs/mail';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { ActivitiesModule } from './activities/activities.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { authThrottlerOptions } from './auth/rate-limits.js';
@@ -43,6 +44,7 @@ import { ProfileModule } from './profile/profile.module.js';
     AuthModule,
     AdminModule,
     ProfileModule,
+    ActivitiesModule,
   ],
 })
 export class AppModule {}

@@ -652,7 +652,9 @@ apps/api/
                         лимиты частоты и AuthThrottlerGuard; auth.guard.ts — глобальный AuthGuard
     profile/            profile.controller.ts — PATCH /v1/profile; profile.service.ts — правка своего профиля
                         в транзакции: поля по типу аккаунта, пара институт–группа по groups, интересы без повторов
-    activities/
+    activities/         activities.controller.ts — POST /v1/activities; activities.service.ts — создание события
+                        в транзакции: правила партнёра и бейджа, своё сообщество, теги, дата в будущем;
+                        позже — запись и закладки
     rooms/
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
