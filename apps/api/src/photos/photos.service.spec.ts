@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { ConfigService } from '@nestjs/config';
 import { errorStatus, maxPhotoBytes } from '@unicore/shared';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser } from '../../test/users.js';
@@ -11,7 +11,7 @@ import { type Db, migrationsFolder } from '../db/database.js';
 import { activities, photos, users } from '../db/schema.js';
 import { MemoryFileStorage } from '../storage/memory-file-storage.js';
 import { linkExpiry, PhotoLinks, signPhotoLink } from './photo-links.js';
-import { PhotosService } from './photos.service.js';
+import { PhotosService, unattachedPhotoTtlMs } from './photos.service.js';
 
 let client: PGlite;
 let db: Db;
@@ -203,5 +203,90 @@ describe('PhotosService.read', () => {
     for (const id of [unattached, missing, lost]) {
       expect(await readCode(service.read(id, query(id), now))).toBe('UNICORE_NOT_FOUND');
     }
+  });
+});
+
+describe('PhotosService.cleanup', () => {
+  const now = new Date('2026-12-05T14:00:00Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const day = unattachedPhotoTtlMs;
+
+  /** A photo row with its file; `activityId` attaches it to that event. */
+  async function photo(createdAt: Date, activityId?: string) {
+    const user = await createUser(db);
+    const [row] = await db
+      .insert(photos)
+      .values({
+        ownerId: user.id,
+        sizeBytes: 64,
+        createdAt,
+        ...(activityId ? { activityId, position: 0 } : {}),
+      })
+      .returning({ id: photos.id });
+    await files.put(row.id, jpeg());
+    return row.id;
+  }
+
+  async function eventOf() {
+    const host = await createUser(db);
+    const [event] = await db
+      .insert(activities)
+      .values({
+        hostId: host.id,
+        title: 'Вечер настолок',
+        description: 'Играем в настольные игры и знакомимся',
+        category: 'Общение',
+        location: 'Корпус Г, 2-12',
+        startsAt: new Date('2026-12-06T15:30:00Z'),
+        capacity: 8,
+      })
+      .returning({ id: activities.id });
+    return event.id;
+  }
+
+  async function rowsOf(ids: string[]) {
+    const rows = await db.select({ id: photos.id }).from(photos).where(inArray(photos.id, ids));
+    return rows.map((row) => row.id).sort();
+  }
+
+  beforeEach(async () => {
+    // Each test sees only its own photos.
+    await db.delete(photos);
+  });
+
+  it('deletes only the photos not attached and older than a day, with their files', async () => {
+    const old = await photo(ago(day + 1000));
+    const ancient = await photo(ago(30 * day));
+    const fresh = await photo(ago(day - 60_000));
+    const exactlyADay = await photo(ago(day));
+    const attached = await photo(ago(30 * day), await eventOf());
+
+    expect(await service.cleanup(now)).toBe(2);
+    const kept = [fresh, exactlyADay, attached].sort();
+    expect(await rowsOf([old, ancient, fresh, exactlyADay, attached])).toEqual(kept);
+    expect(files.keys()).toEqual(kept);
+
+    expect(await service.cleanup(now)).toBe(0);
+    expect(files.keys()).toEqual(kept);
+  });
+
+  it('deletes a row whose file is already gone', async () => {
+    const lost = await photo(ago(2 * day));
+    await files.delete(lost);
+    expect(await service.cleanup(now)).toBe(1);
+    expect(await rowsOf([lost])).toEqual([]);
+  });
+
+  it('keeps going when a file cannot be deleted: the row goes, the file stays', async () => {
+    const first = await photo(ago(2 * day));
+    const second = await photo(ago(3 * day));
+    const remove = vi.spyOn(files, 'delete').mockRejectedValueOnce(new Error('the disk is busy'));
+    try {
+      expect(await service.cleanup(now)).toBe(2);
+    } finally {
+      remove.mockRestore();
+    }
+    expect(await rowsOf([first, second])).toEqual([]);
+    expect(files.keys()).toHaveLength(1);
   });
 });

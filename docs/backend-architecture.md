@@ -559,7 +559,7 @@ sequenceDiagram
   P-->>App: image/jpeg
 ```
 
-Если создание события не удалось, загруженные фото остаются неприкреплёнными, и через 24 часа их удаляет уборка (`@nestjs/schedule` и команда `photos:cleanup`). Сначала удаляется строка, потом файл: файл без строки безвреден, а строка без файла дала бы битую ссылку.
+Если создание события не удалось, загруженные фото остаются неприкреплёнными, и через 24 часа их удаляет уборка: на сервере — каждый час в начале часа (`@nestjs/schedule`, задача `photos-cleanup`), вручную — команда `photos:cleanup`; фото уходит в течение часа после того, как ему исполнились сутки. Сначала удаляется строка, потом файл: файл без строки безвреден, а строка без файла дала бы битую ссылку; файл, который не удалось удалить, пишется в лог и остаётся. С привязкой к событию уборка не пересекается: `DELETE … WHERE activity_id IS NULL` и `UPDATE … WHERE activity_id IS NULL` упираются в блокировку одной строки, и вторая видит изменённое условие — фото либо прикреплено, либо удалено (а событие получает 422).
 
 **Подписанная ссылка:** `sig = base64url(HMAC-SHA256(FILES_SECRET, id + "." + exp))`. `exp` — начало часа через один: ссылка, выданная в 14:00–14:59, действует до 16:00, то есть больше часа и не больше двух. Поэтому снимки, которые приложение запрашивает каждые 15 секунд, в течение часа отдают одну и ту же ссылку, и картинка берётся из кеша, а не скачивается заново. Ответ файла — `Cache-Control: private, max-age=3600` и `X-Content-Type-Options: nosniff`. Сначала проверяется подпись (403 `UNICORE_BAD_SIGNATURE`), потом база: неприкреплённое фото не отдаётся никому, даже с верной подписью (404) — ссылки на него не выдаются. В логе запросов подпись маскируется (`sig=[Redacted]`).
 
@@ -669,7 +669,8 @@ apps/api/
                         photos.service.ts — upload: сигнатура JPEG (jpeg.ts), файл в FileStorage, потом строка
                         photos (при ошибке файл удаляется), read — файл по ссылке: подпись, затем прикреплено ли фото;
                         photo-links.ts — PhotoLinks: url и verify, exp — начало часа через один;
-                        files.controller.ts — GET /v1/files/:id (@Public, по подписи); позже — уборка
+                        files.controller.ts — GET /v1/files/:id (@Public, по подписи); cleanup в photos.service.ts —
+                        неприкреплённые старше суток: строка, потом файл; photo-cleanup.task.ts — @Cron раз в час
     storage/            file-storage.ts — абстрактный FileStorage (put / get / delete; он же токен внедрения) и
                         правило ключа: id фото, UUID в нижнем регистре, — никаких путей и расхождений регистра;
                         disk-file-storage.ts — файл <PHOTOS_DIR>/<key>, запись через .incoming и rename;
@@ -684,7 +685,7 @@ apps/api/
     health/
     cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest
                         из AppModule, строка «База: …», коды выхода 0/1/2); admin.commands.ts; входные файлы
-                        admin-grant.ts, admin-revoke.ts, позже photos-cleanup.ts. Скрипты запускают dist/cli/…
+                        admin-grant.ts, admin-revoke.ts; photos.commands.ts и photos-cleanup.ts. Скрипты запускают dist/cli/…
   seed/                 сидер и наборы (этап 6)
   drizzle/              сгенерированные SQL-миграции
   test/                 e2e-тесты; app.ts — createTestApp (с mailbox — InMemoryMailTransport), users.ts — createUser

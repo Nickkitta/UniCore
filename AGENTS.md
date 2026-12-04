@@ -72,7 +72,7 @@ NestJS 12 is likely newer than your training data: it moved to ESM, validates wi
 - Environment variables are validated by the zod schema in `src/config/env.ts`; add new ones there and to `apps/api/.env.example`.
 - The database is Drizzle 1.0 (an RC: read https://orm.drizzle.team/llms.txt, the 0.x API differs) on Postgres when `DATABASE_URL` is set, otherwise on PGlite in `apps/api/.local/pgdata`. The schema is `src/db/schema.ts`; after changing it run `db:generate` and commit the new folder in `apps/api/drizzle/`, never edit an applied migration. Services take the database with `@InjectDrizzle()` from `@nestjs/drizzle`, typed as `Db` from `src/db/database.ts`.
 - The server applies pending migrations at startup. PGlite allows one process per data folder: run `db:migrate` and the CLI commands against it only while the server is stopped.
-- CLI commands (`admin:grant`, later `photos:cleanup` and the seeder) live in `src/cli/`: a `Command` (`usage`, `parse`, `run`) in a `*.commands.ts` file, run by `runCommand()` from `src/cli/cli.ts` (it starts `AppModule` without HTTP, prints the database and returns the exit code), and an entry file with one line `process.exitCode = await runCommand(…)`. Their npm scripts run the built `dist/cli/*.js`: Node can't strip the decorators of the sources.
+- CLI commands (`admin:grant`, `photos:cleanup`, later the seeder) live in `src/cli/`: a `Command` (`usage`, `parse`, `run`) in a `*.commands.ts` file, run by `runCommand()` from `src/cli/cli.ts` (it starts `AppModule` without HTTP, prints the database and returns the exit code), and an entry file with one line `process.exitCode = await runCommand(…)`. Their npm scripts run the built `dist/cli/*.js`: Node can't strip the decorators of the sources.
 - E2E tests (`apps/api/test/*.e2e-spec.ts`) build the app with `createTestApp()` from `test/app.ts` (probe controllers and provider overrides are options) and add users with `createUser()` and sign their requests with `.set(await authHeader(user))`, both from `test/users.ts`; partner codes come from `createPartnerCode()` in `test/partner-codes.ts`; every app gets its own in-memory PGlite with the migrations applied, and its mail goes to `mailbox` (an `InMemoryMailTransport`: `mailbox.assertSent({ to })`, `.link(...)`), never out, and its files to `files` (a `MemoryFileStorage` in place of `FileStorage`: `files.keys()`), never to disk. Mail goes out in the background, so wait for it with `vi.waitFor`. A file that needs another environment variable sets it in `vi.hoisted()`: `ConfigModule` reads the environment when `AppModule` is imported.
 - `@electric-sql/pglite` stays on 0.5.x (PostgreSQL 18) in every workspace: 0.6 ships PostgreSQL 19 and can't open a 0.5 data folder.
 
@@ -86,6 +86,7 @@ npm -w apps/api run db:migrate  # apply migrations (PGlite: only with the server
 npm -w apps/api run db:check    # consistency of the migration history
 npm -w apps/api run admin:grant -- <email>   # make a user an administrator (runs dist: build or start:dev first)
 npm -w apps/api run admin:revoke -- <email>  # take the admin role away
+npm -w apps/api run photos:cleanup           # delete photos not attached for a day (the server does it hourly)
 
 # optional Postgres 18 on 127.0.0.1:5432 (user, password and database: unicore)
 docker compose -f apps/api/docker-compose.dev.yml up -d --wait

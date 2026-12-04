@@ -1,13 +1,16 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { adminGrant, adminRevoke } from '../src/cli/admin.commands.js';
 import { type CliIo, type Command, runCommand } from '../src/cli/cli.js';
+import { photosCleanup } from '../src/cli/photos.commands.js';
 import { type Db, migrationsFolder } from '../src/db/database.js';
-import { admins } from '../src/db/schema.js';
+import { admins, photos } from '../src/db/schema.js';
+import { unattachedPhotoTtlMs } from '../src/photos/photos.service.js';
+import { DiskFileStorage } from '../src/storage/disk-file-storage.js';
 import { createUser, type TestUser } from './users.js';
 
 // The commands as the terminal runs them: runCommand starts AppModule without HTTP. Every run
@@ -22,6 +25,24 @@ const pgliteDir = await vi.hoisted(async () => {
   process.env.PGLITE_DIR = dir;
   return dir;
 });
+
+// The photo files on disk, for photos:cleanup; the app creates the folder.
+const photosDir = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const nodePath = await import('node:path');
+  const parent = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'unicore-cli-photos-'));
+  process.env.PHOTOS_DIR = nodePath.join(parent, 'photos');
+  return process.env.PHOTOS_DIR;
+});
+
+afterAll(() => {
+  rmSync(path.dirname(pgliteDir), { recursive: true, force: true });
+  rmSync(path.dirname(photosDir), { recursive: true, force: true });
+});
+
+/** The first line of every command: which database it works on. */
+const databaseLine = `База: PGlite in ${pgliteDir}`;
 
 /** Opens the folder between runs of a command: PGlite allows one client at a time. */
 async function withDb<T>(use: (db: Db) => Promise<T>): Promise<T> {
@@ -42,7 +63,7 @@ const isAdmin = (userId: string) =>
   });
 
 /** Runs a command and collects what it printed. */
-async function run(command: Command<string>, args: string[]) {
+async function run<Input>(command: Command<Input>, args: string[]) {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const io: CliIo = { out: (line) => stdout.push(line), err: (line) => stderr.push(line) };
@@ -52,15 +73,10 @@ async function run(command: Command<string>, args: string[]) {
 
 // Each run boots the app and opens PGlite on disk: seconds, not milliseconds.
 describe('admin:grant and admin:revoke', { timeout: 60_000 }, () => {
-  const databaseLine = `База: PGlite in ${pgliteDir}`;
   let user: TestUser;
 
   beforeAll(async () => {
     user = await withDb((db) => createUser(db));
-  });
-
-  afterAll(() => {
-    rmSync(path.dirname(pgliteDir), { recursive: true, force: true });
   });
 
   it('admin:grant makes the user an administrator, and says so when it already is one', async () => {
@@ -115,6 +131,54 @@ describe('admin:grant and admin:revoke', { timeout: 60_000 }, () => {
       code: 2,
       stdout: [],
       stderr: [error, 'Использование: npm -w apps/api run admin:grant -- <почта>'],
+    });
+  });
+});
+
+describe('photos:cleanup', { timeout: 60_000 }, () => {
+  it('deletes the photos not attached for a day: the rows, and the files from the disk', async () => {
+    const now = Date.now();
+    const ids = await withDb(async (db) => {
+      const user = await createUser(db);
+      const photo = async (age: number) => {
+        const [row] = await db
+          .insert(photos)
+          .values({ ownerId: user.id, sizeBytes: 3, createdAt: new Date(now - age) })
+          .returning({ id: photos.id });
+        return row.id;
+      };
+      return { old: await photo(unattachedPhotoTtlMs + 60_000), fresh: await photo(60_000) };
+    });
+    const disk = await DiskFileStorage.open(photosDir);
+    for (const id of [ids.old, ids.fresh]) await disk.put(id, Buffer.from([0xff, 0xd8, 0xff]));
+
+    expect(await run(photosCleanup, [])).toEqual({
+      code: 0,
+      stdout: [databaseLine, 'Удалено неприкреплённых фото: 1'],
+      stderr: [],
+    });
+    expect(existsSync(path.join(photosDir, ids.old))).toBe(false);
+    expect(existsSync(path.join(photosDir, ids.fresh))).toBe(true);
+    const rows = await withDb((db) =>
+      db
+        .select({ id: photos.id })
+        .from(photos)
+        .where(inArray(photos.id, [ids.old, ids.fresh])),
+    );
+    expect(rows).toEqual([{ id: ids.fresh }]);
+
+    const again = await run(photosCleanup, []);
+    expect(again.stdout.at(-1)).toBe('Удалено неприкреплённых фото: 0');
+  });
+
+  it('takes no arguments: exit code 2 with the usage', async () => {
+    expect(await run(photosCleanup, ['--all'])).toEqual({
+      code: 2,
+      stdout: [],
+      stderr: [
+        'Команда не принимает аргументов',
+        'Использование: npm -w apps/api run photos:cleanup',
+      ],
     });
   });
 });

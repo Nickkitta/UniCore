@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import {
   type FileQuery,
@@ -7,7 +7,7 @@ import {
   photoUploadField,
   type UploadPhotoResponse,
 } from '@unicore/shared';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db } from '../db/database.js';
 import { photos, profiles } from '../db/schema.js';
@@ -15,17 +15,51 @@ import { FileStorage } from '../storage/file-storage.js';
 import { isJpeg } from './jpeg.js';
 import { PhotoLinks } from './photo-links.js';
 
+/** How long an uploaded photo may wait to be attached to an event before cleanup takes it. */
+export const unattachedPhotoTtlMs = 24 * 60 * 60 * 1000;
+
 /**
- * Photos of events: upload, and the files by signed links. ActivitiesService attaches them
- * (5.3); cleanup comes in 5.5.
+ * Photos of events: upload, the files by signed links and the cleanup of photos never
+ * attached. ActivitiesService attaches them to events.
  */
 @Injectable()
 export class PhotosService {
+  private readonly logger = new Logger('Photos');
+
   constructor(
     @InjectDrizzle() private readonly db: Db,
     private readonly files: FileStorage,
     private readonly links: PhotoLinks,
   ) {}
+
+  /**
+   * Deletes the photos not attached to an event and uploaded more than a day before `now`,
+   * the row first, then the file: a file without a row is harmless, a row without a file would
+   * be a broken link. A file that can't be deleted is logged and skipped. Returns how many
+   * photos went. Against attaching (ActivitiesService) the row lock decides: whichever comes
+   * second sees `activity_id` changed or the row gone, so a photo is never both attached and
+   * deleted.
+   */
+  async cleanup(now = new Date()): Promise<number> {
+    const deleted = await this.db
+      .delete(photos)
+      .where(
+        and(
+          isNull(photos.activityId),
+          lt(photos.createdAt, new Date(now.getTime() - unattachedPhotoTtlMs)),
+        ),
+      )
+      .returning({ id: photos.id });
+    for (const { id } of deleted) {
+      try {
+        await this.files.delete(id);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`The file of deleted photo ${id} stays: ${reason}`);
+      }
+    }
+    return deleted.length;
+  }
 
   /**
    * The file of a photo by a signed link. Throws UNICORE_BAD_SIGNATURE (a wrong signature or

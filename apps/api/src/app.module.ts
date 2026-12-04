@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailModule } from '@nestjs/mail';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { ActivitiesModule } from './activities/activities.module.js';
@@ -43,6 +44,8 @@ import { StorageModule } from './storage/storage.module.js';
     }),
     // Global: the counters for AuthThrottlerGuard, which only AuthController uses.
     ThrottlerModule.forRoot(authThrottlerOptions),
+    // The jobs of the server (the photo cleanup); only here: each import would run them again.
+    ScheduleModule.forRoot(),
     DatabaseModule,
     // Global: FileStorage on PHOTOS_DIR. Tests replace it with MemoryFileStorage.
     StorageModule,

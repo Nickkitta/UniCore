@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
 import type { CreateActivityRequest } from '@unicore/shared';
 import { count, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -8,6 +9,9 @@ import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
 import { activities, participants, photos } from '../db/schema.js';
+import { PhotoLinks } from '../photos/photo-links.js';
+import { PhotosService, unattachedPhotoTtlMs } from '../photos/photos.service.js';
+import { MemoryFileStorage } from '../storage/memory-file-storage.js';
 import { ActivitiesService } from './activities.service.js';
 
 /**
@@ -46,6 +50,7 @@ describe.skipIf(!serverUrl)(
     let pool: Pool | undefined;
     let db: Db;
     let service: ActivitiesService;
+    let photosService: PhotosService;
 
     beforeAll(async () => {
       await onServer(`create database ${name}`);
@@ -57,6 +62,10 @@ describe.skipIf(!serverUrl)(
       await migrate(postgres, { migrationsFolder });
       db = postgres;
       service = new ActivitiesService(db);
+      const links = new PhotoLinks(
+        new ConfigService({ FILES_SECRET: 'x'.repeat(32), PUBLIC_BASE_URL: 'http://localhost' }),
+      );
+      photosService = new PhotosService(db, new MemoryFileStorage(), links);
     });
 
     afterAll(async () => {
@@ -140,6 +149,48 @@ describe.skipIf(!serverUrl)(
       expect(events).toEqual([{ id: created[0] }]);
       const [attached] = await db.select().from(photos).where(eq(photos.id, photo.id));
       expect(attached).toMatchObject({ activityId: created[0], position: 0 });
+    });
+
+    // Which one wins is up to the race (in trial runs both did, in every run of 10 rounds);
+    // the check holds either way.
+    it('never both attaches a photo and cleans it up, when the two race', async () => {
+      const host = await createUser(db);
+      for (let round = 0; round < 10; round++) {
+        // Uploaded more than a day ago and never attached: the cleanup wants it.
+        const [photo] = await db
+          .insert(photos)
+          .values({
+            ownerId: host.id,
+            sizeBytes: 100,
+            createdAt: new Date(Date.now() - unattachedPhotoTtlMs - 60_000),
+          })
+          .returning({ id: photos.id });
+        const [created] = await Promise.allSettled([
+          service.create(host.id, {
+            title: 'Вечер настолок',
+            description: 'Играем в настольные игры и знакомимся',
+            category: 'Общение',
+            location: 'Корпус Г, 2-12',
+            startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+            capacity: 5,
+            priceRub: 0,
+            coordinates: null,
+            tags: [],
+            photoIds: [photo.id],
+          }),
+          photosService.cleanup(),
+        ]);
+
+        const [row] = await db.select().from(photos).where(eq(photos.id, photo.id));
+        if (created.status === 'fulfilled') {
+          // Attached first: the cleanup saw activity_id set and left the photo alone.
+          expect(row).toMatchObject({ activityId: created.value.id, position: 0 });
+        } else {
+          // Cleaned up first: the event found no photo and was rolled back.
+          expect((created.reason as DomainError).code).toBe('UNICORE_INVALID_PHOTOS');
+          expect(row).toBeUndefined();
+        }
+      }
     });
   },
 );
