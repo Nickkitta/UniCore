@@ -104,7 +104,6 @@ flowchart TB
   storage["StorageModule"]
   auth --> mail
   auth --> admin
-  activities --> photos
   snapshot --> photos
   photos --> storage
 ```
@@ -658,6 +657,8 @@ apps/api/
                         в транзакции: поля по типу аккаунта, пара институт–группа по groups, интересы без повторов
     activities/         activities.controller.ts — POST /v1/activities; activities.service.ts — создание события
                         в транзакции: правила партнёра и бейджа, своё сообщество, теги, дата в будущем;
+                        привязка фото из photoIds (свои и неприкреплённые, по одному UPDATE на фото, иначе
+                        UNICORE_INVALID_PHOTOS и откат события) — ActivitiesModule пишет photos сам;
                         запись и отмена под SELECT … FOR UPDATE по событию; закладки под FOR SHARE;
                         activities.concurrency.spec.ts — 20 параллельных записей на Postgres (TEST_DATABASE_URL)
     rooms/              rooms.controller.ts — GET …/room, POST …/messages; rooms.service.ts — roomAccess (организатор

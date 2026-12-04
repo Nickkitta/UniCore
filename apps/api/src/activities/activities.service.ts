@@ -4,8 +4,9 @@ import {
   type CreateActivityRequest,
   type CreateActivityResponse,
   eventTags,
+  maxPhotosPerEvent,
 } from '@unicore/shared';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db, Tx } from '../db/database.js';
 import {
@@ -13,6 +14,7 @@ import {
   exclusions,
   organizations,
   participants,
+  photos,
   profiles,
   saved,
 } from '../db/schema.js';
@@ -31,17 +33,18 @@ export class ActivitiesService {
 
   /**
    * Publishes an event of the user. A partner's event carries a badge and no community;
-   * a student may publish on behalf of a community they own. Throws UNICORE_AUTH_REQUIRED
-   * (the account was deleted), UNICORE_FORBIDDEN, UNICORE_INVALID_INPUT,
-   * UNICORE_ORGANIZATION_FORBIDDEN, UNICORE_INVALID_TAGS, UNICORE_PAST and
-   * UNICORE_INVALID_PHOTOS; nothing is written then.
+   * a student may publish on behalf of a community they own. The photos of `photoIds`, up to
+   * five, must be the user's own uploads not attached yet; they are attached in that order.
+   * Throws UNICORE_AUTH_REQUIRED (the account was deleted), UNICORE_FORBIDDEN,
+   * UNICORE_INVALID_INPUT, UNICORE_ORGANIZATION_FORBIDDEN, UNICORE_INVALID_TAGS, UNICORE_PAST
+   * and UNICORE_INVALID_PHOTOS; nothing is written then.
    */
   async create(
     userId: string,
     input: CreateActivityRequest,
     now = new Date(),
   ): Promise<CreateActivityResponse> {
-    // One transaction: in 5.3 the photos are attached in it too.
+    // One transaction: a photo that can't be attached takes the event back with it.
     return this.db.transaction(async (tx) => {
       const accountKind = await accountKindOf(tx, userId);
       const organizationId = input.organizationId ?? null;
@@ -63,8 +66,13 @@ export class ActivitiesService {
       assertTags(input.tags);
       const startsAt = new Date(input.startsAt);
       if (startsAt <= now) throw new DomainError('UNICORE_PAST');
-      // Until 5.3 there is no way to upload a photo, so no id can be valid.
-      if (input.photoIds.length > 0) throw new DomainError('UNICORE_INVALID_PHOTOS');
+      // A photo has one place on one event, so a repeated id can't be attached twice.
+      if (
+        input.photoIds.length > maxPhotosPerEvent ||
+        new Set(input.photoIds).size !== input.photoIds.length
+      ) {
+        throw new DomainError('UNICORE_INVALID_PHOTOS');
+      }
 
       const [created] = await tx
         .insert(activities)
@@ -85,6 +93,7 @@ export class ActivitiesService {
           partnerBadge: input.partnerBadge ?? null,
         })
         .returning({ id: activities.id });
+      await attachPhotos(tx, created.id, userId, input.photoIds);
       return { id: created.id };
     });
   }
@@ -178,6 +187,25 @@ async function accountKindOf(tx: Tx, userId: string) {
     .where(eq(profiles.id, userId));
   if (!profile) throw new DomainError('UNICORE_AUTH_REQUIRED');
   return profile.accountKind;
+}
+
+/**
+ * Attaches the photos to the new event in the order of `photoIds`, as positions 0, 1, 2…
+ * Each one must be the user's and not attached yet, else UNICORE_INVALID_PHOTOS, which rolls
+ * the event back. One statement per photo: of two events created with one photo, the second
+ * waits for the row lock, then Postgres checks `activity_id is null` again and the second
+ * gets no row. Cleanup (5.5) deletes a photo under the same condition, so only one of them
+ * gets it.
+ */
+async function attachPhotos(tx: Tx, activityId: string, userId: string, photoIds: string[]) {
+  for (const [position, id] of photoIds.entries()) {
+    const attached = await tx
+      .update(photos)
+      .set({ activityId, position })
+      .where(and(eq(photos.id, id), eq(photos.ownerId, userId), isNull(photos.activityId)))
+      .returning({ id: photos.id });
+    if (attached.length === 0) throw new DomainError('UNICORE_INVALID_PHOTOS');
+  }
 }
 
 /** Whether the user was removed from the event: then it doesn't exist for them. */

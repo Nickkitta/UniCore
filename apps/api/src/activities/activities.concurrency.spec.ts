@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { CreateActivityRequest } from '@unicore/shared';
 import { count, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -6,20 +7,20 @@ import { Client, Pool } from 'pg';
 import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { activities, participants } from '../db/schema.js';
+import { activities, participants, photos } from '../db/schema.js';
 import { ActivitiesService } from './activities.service.js';
 
 /**
  * A Postgres server, e.g. postgres://unicore:unicore@localhost:5432/unicore from
  * docker-compose.dev.yml. PGlite has a single connection, so its locks never compete: the
- * seat lock of `setJoined` can only be checked on a real server.
+ * seat lock of `setJoined` and the photo attachment of `create` are checked on a real server only.
  */
 const serverUrl = process.env.TEST_DATABASE_URL;
 
 // The default reporter names no skipped test, but it prints the output of a skipped file.
 if (!serverUrl) {
   console.info(
-    'Skipped: concurrent joins are checked on Postgres only. Set TEST_DATABASE_URL, e.g.\n' +
+    'Skipped: concurrent joins and photo attachments are checked on Postgres only. Set TEST_DATABASE_URL, e.g.\n' +
       'postgres://unicore:unicore@localhost:5432/unicore from apps/api/docker-compose.dev.yml.',
   );
 }
@@ -36,7 +37,7 @@ async function onServer(statement: string) {
 }
 
 describe.skipIf(!serverUrl)(
-  'ActivitiesService.setJoined on Postgres (skipped without TEST_DATABASE_URL)',
+  'ActivitiesService on Postgres (skipped without TEST_DATABASE_URL)',
   { timeout: 30_000 },
   () => {
     // A throwaway database of its own: the one in TEST_DATABASE_URL stays untouched, and
@@ -98,6 +99,47 @@ describe.skipIf(!serverUrl)(
         .from(participants)
         .where(eq(participants.activityId, event.id));
       expect(members.value).toBe(4);
+    });
+
+    it('attaches a photo to one of 10 events created with it at once', async () => {
+      const host = await createUser(db);
+      const [photo] = await db
+        .insert(photos)
+        .values({ ownerId: host.id, sizeBytes: 100 })
+        .returning({ id: photos.id });
+      const event: CreateActivityRequest = {
+        title: 'Вечер настолок',
+        description: 'Играем в настольные игры и знакомимся',
+        category: 'Общение',
+        location: 'Корпус Г, 2-12',
+        startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        capacity: 5,
+        priceRub: 0,
+        coordinates: null,
+        tags: [],
+        photoIds: [photo.id],
+      };
+
+      const results = await Promise.allSettled(
+        Array.from({ length: 10 }, () => service.create(host.id, event)),
+      );
+
+      const created = results.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value.id] : [],
+      );
+      expect(created).toHaveLength(1);
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect((result.reason as DomainError).code).toBe('UNICORE_INVALID_PHOTOS');
+        }
+      }
+      const events = await db
+        .select({ id: activities.id })
+        .from(activities)
+        .where(eq(activities.hostId, host.id));
+      expect(events).toEqual([{ id: created[0] }]);
+      const [attached] = await db.select().from(photos).where(eq(photos.id, photo.id));
+      expect(attached).toMatchObject({ activityId: created[0], position: 0 });
     });
   },
 );

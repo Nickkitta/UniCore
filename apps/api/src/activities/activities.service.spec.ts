@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import type { CreateActivityRequest } from '@unicore/shared';
-import { count, eq } from 'drizzle-orm';
+import { count, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { activities, exclusions, organizations, participants, saved } from '../db/schema.js';
+import {
+  activities,
+  exclusions,
+  organizations,
+  participants,
+  photos,
+  saved,
+} from '../db/schema.js';
 import { ActivitiesService } from './activities.service.js';
 
 let client: PGlite;
@@ -253,14 +260,96 @@ describe('ActivitiesService.create for a partner', () => {
   });
 });
 
-describe('ActivitiesService.create', () => {
-  it('rejects photos with UNICORE_INVALID_PHOTOS until they can be uploaded (5.3)', async () => {
+describe('ActivitiesService.create with photos', () => {
+  /** An uploaded photo of the user straight in the database; the file isn't needed to attach it. */
+  async function upload(ownerId: string, attachTo?: { activityId: string; position: number }) {
+    const [photo] = await db
+      .insert(photos)
+      .values({ ownerId, sizeBytes: 100, ...attachTo })
+      .returning({ id: photos.id });
+    return photo.id;
+  }
+
+  async function photosOf(ids: string[]) {
+    const rows = await db
+      .select({ id: photos.id, activityId: photos.activityId, position: photos.position })
+      .from(photos)
+      .where(inArray(photos.id, ids));
+    return ids.map((id) => rows.find((row) => row.id === id));
+  }
+
+  it('attaches the own photos in the order of photoIds', async () => {
     const user = await createUser(db);
-    expect(await errorCode(service.create(user.id, input({ photoIds: [randomUUID()] }), now))).toBe(
-      'UNICORE_INVALID_PHOTOS',
+    const photoIds = [await upload(user.id), await upload(user.id), await upload(user.id)];
+    const { id } = await service.create(user.id, input({ photoIds }), now);
+    expect(await photosOf(photoIds)).toEqual(
+      photoIds.map((photoId, position) => ({ id: photoId, activityId: id, position })),
     );
   });
 
+  it('attaches the photos of a partner too', async () => {
+    const partner = await createUser(db, { kind: 'partner' });
+    const photoIds = [await upload(partner.id)];
+    const { id } = await service.create(
+      partner.id,
+      input({ partnerBadge: 'Экскурсия', photoIds }),
+      now,
+    );
+    expect((await photosOf(photoIds))[0]?.activityId).toBe(id);
+  });
+
+  it('takes five photos and turns away six: UNICORE_INVALID_PHOTOS', async () => {
+    const user = await createUser(db);
+    const six = [];
+    for (let i = 0; i < 6; i++) six.push(await upload(user.id));
+    expect(await errorCode(service.create(user.id, input({ photoIds: six }), now))).toBe(
+      'UNICORE_INVALID_PHOTOS',
+    );
+    expect((await photosOf(six)).every((photo) => photo?.activityId === null)).toBe(true);
+
+    const { id } = await service.create(user.id, input({ photoIds: six.slice(0, 5) }), now);
+    expect((await photosOf(six.slice(0, 5))).map((photo) => photo?.activityId)).toEqual(
+      Array(5).fill(id),
+    );
+  });
+
+  it('turns away a photo of someone else and attaches none of the request', async () => {
+    const user = await createUser(db);
+    const other = await createUser(db);
+    const own = await upload(user.id);
+    const foreign = await upload(other.id);
+    expect(await errorCode(service.create(user.id, input({ photoIds: [own, foreign] }), now))).toBe(
+      'UNICORE_INVALID_PHOTOS',
+    );
+    expect(await photosOf([own, foreign])).toEqual([
+      { id: own, activityId: null, position: null },
+      { id: foreign, activityId: null, position: null },
+    ]);
+  });
+
+  it('turns away a photo attached to another event', async () => {
+    const user = await createUser(db);
+    const first = await upload(user.id);
+    const { id } = await service.create(user.id, input({ photoIds: [first] }), now);
+    expect(await errorCode(service.create(user.id, input({ photoIds: [first] }), now))).toBe(
+      'UNICORE_INVALID_PHOTOS',
+    );
+    expect(await photosOf([first])).toEqual([{ id: first, activityId: id, position: 0 }]);
+  });
+
+  it('turns away an unknown photo and a repeated one', async () => {
+    const user = await createUser(db);
+    const photo = await upload(user.id);
+    for (const photoIds of [[randomUUID()], [photo, photo]]) {
+      expect(await errorCode(service.create(user.id, input({ photoIds }), now))).toBe(
+        'UNICORE_INVALID_PHOTOS',
+      );
+    }
+    expect(await photosOf([photo])).toEqual([{ id: photo, activityId: null, position: null }]);
+  });
+});
+
+describe('ActivitiesService.create', () => {
   it('answers UNICORE_AUTH_REQUIRED for a deleted account', async () => {
     expect(await errorCode(service.create(randomUUID(), input(), now))).toBe(
       'UNICORE_AUTH_REQUIRED',

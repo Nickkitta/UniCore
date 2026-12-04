@@ -4,6 +4,7 @@ import {
   partnerCodeResponseSchema,
   snapshotSchema,
   tokensSchema,
+  uploadPhotoResponseSchema,
 } from '@unicore/shared';
 import { count, eq } from 'drizzle-orm';
 import { hashPartnerCode } from '../src/admin/partner-codes.service.js';
@@ -12,6 +13,7 @@ import {
   organizations,
   participants,
   partnerCodes,
+  photos,
   profiles,
   saved,
 } from '../src/db/schema.js';
@@ -250,9 +252,19 @@ describe('PostgreSQL migration and permissions', () => {
       priceRub: 500,
       coordinates: { latitude: 48.7, longitude: 44.5 },
     };
-    // Photos can't be uploaded before stage 5, so any photoIds are UNICORE_INVALID_PHOTOS;
-    // 5.3 replaces the rule (own, unattached, up to five) and 5.4 checks who reads a file.
-    expect(await outcome(publish(other, { ...paid, photoIds: [randomUUID()] }))).toBe(
+    // The author uploads a photo; someone else can't put it on their event. Who reads the file
+    // is checked by the signed links (5.4); that an attached photo can't be deleted, by 5.6.
+    const upload = await t
+      .http()
+      .post('/v1/photos')
+      .set(await authHeader(author))
+      .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), {
+        filename: 'event-photo.jpg',
+        contentType: 'image/jpeg',
+      });
+    expect(upload.status).toBe(201);
+    const photo = uploadPhotoResponseSchema.parse(upload.body).id;
+    expect(await outcome(publish(other, { ...paid, photoIds: [photo] }))).toBe(
       'UNICORE_INVALID_PHOTOS',
     );
     // The CHECK constraints of Supabase are the limits of the request schema here.
@@ -265,11 +277,14 @@ describe('PostgreSQL migration and permissions', () => {
     expect(await outcome(publish(author, { ...paid, coordinates: { latitude: 48.7 } }))).toBe(
       'UNICORE_INVALID_INPUT',
     );
-    const sixPhotos = Array.from({ length: 6 }, () => randomUUID());
     expect(
-      await outcome(publish(author, { ...paid, coordinates: null, photoIds: sixPhotos })),
+      await outcome(
+        publish(author, { ...paid, coordinates: null, photoIds: Array(6).fill(photo) }),
+      ),
     ).toBe('UNICORE_INVALID_PHOTOS');
-    const id = await invite(author, paid);
+    const id = await invite(author, { ...paid, photoIds: [photo] });
+    const [attached] = await t.db.select().from(photos).where(eq(photos.id, photo));
+    expect(attached).toMatchObject({ activityId: id, position: 0 });
 
     expect(await patchProfile(author, { theme: 'light' })).toBe('ok');
     // Another user's theme goes to their own profile only: PATCH /v1/profile has no target.
@@ -279,6 +294,7 @@ describe('PostgreSQL migration and permissions', () => {
     expect(snapshot.activities.find((item) => item.id === id)).toMatchObject({
       priceRub: 500,
       coordinates: { latitude: 48.7, longitude: 44.5 },
+      // The signed links come in 5.4.
       photoUrls: [],
     });
     expect((await snapshotOf(other)).profile.theme).toBe('forest');

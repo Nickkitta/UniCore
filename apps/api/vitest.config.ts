@@ -7,5 +7,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['src/**/*.spec.ts'],
+    // Many specs boot PGlite (Postgres in WASM) and run the migrations in beforeAll; with every
+    // file doing it at once on a busy machine that took more than the default 10 s.
+    hookTimeout: 30_000,
   },
 });

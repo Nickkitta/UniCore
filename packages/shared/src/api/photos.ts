@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** The multipart field of POST /v1/photos that carries the file. */
 export const photoUploadField = 'file';
 
+/** At most this many photos on an event (`photoIds`); more is 422 UNICORE_INVALID_PHOTOS. */
+export const maxPhotosPerEvent = 5;
+
 /** The largest photo, 5 MiB: as the Supabase bucket allowed. Over it: 413 UNICORE_FILE_TOO_LARGE. */
 export const maxPhotoBytes = 5 * 1024 * 1024;
 

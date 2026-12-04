@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { count, eq } from 'drizzle-orm';
-import { activities, exclusions, organizations, participants, saved } from '../src/db/schema.js';
+import { uploadPhotoResponseSchema } from '@unicore/shared';
+import { count, eq, inArray } from 'drizzle-orm';
+import {
+  activities,
+  exclusions,
+  organizations,
+  participants,
+  photos,
+  saved,
+} from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
@@ -164,6 +172,58 @@ describe('POST /v1/activities', () => {
       featured: false,
       seedKey: null,
     });
+  });
+
+  /** POST /v1/photos with a small JPEG of the user; the id of the photo. */
+  async function uploadPhoto(user: TestUser) {
+    const response = await t
+      .http()
+      .post('/v1/photos')
+      .set(await authHeader(user))
+      .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), {
+        filename: 'photo.jpg',
+        contentType: 'image/jpeg',
+      });
+    expect(response.status).toBe(201);
+    return uploadPhotoResponseSchema.parse(response.body).id;
+  }
+
+  async function photosOf(ids: string[]) {
+    const rows = await t.db
+      .select({ id: photos.id, activityId: photos.activityId, position: photos.position })
+      .from(photos)
+      .where(inArray(photos.id, ids));
+    return ids.map((id) => rows.find((row) => row.id === id));
+  }
+
+  it('attaches the uploaded photos in their order, each to one event of their owner', async () => {
+    const author = await createUser(t.db);
+    const other = await createUser(t.db);
+    const photoIds = [await uploadPhoto(author), await uploadPhoto(author)];
+
+    const created = await post(author, body({ photoIds }));
+    expect(created.status).toBe(201);
+    const { id } = created.body as { id: string };
+    expect(await photosOf(photoIds)).toEqual([
+      { id: photoIds[0], activityId: id, position: 0 },
+      { id: photoIds[1], activityId: id, position: 1 },
+    ]);
+
+    const six = [];
+    for (let i = 0; i < 6; i++) six.push(await uploadPhoto(author));
+    const before = await activityCount();
+    for (const [user, ids] of [
+      // Already attached, someone else's, six of them.
+      [author, [photoIds[0]]],
+      [other, [six[0]]],
+      [author, six],
+    ] as [TestUser, string[]][]) {
+      const response = await post(user, body({ photoIds: ids }));
+      expect(response.status).toBe(422);
+      expect(response.body.error.code).toBe('UNICORE_INVALID_PHOTOS');
+    }
+    expect(await activityCount()).toBe(before);
+    expect((await photosOf(six)).every((photo) => photo?.activityId === null)).toBe(true);
   });
 });
 
