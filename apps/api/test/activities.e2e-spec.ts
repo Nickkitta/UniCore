@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { count, eq } from 'drizzle-orm';
-import { activities, exclusions, organizations, participants } from '../src/db/schema.js';
+import { activities, exclusions, organizations, participants, saved } from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
@@ -265,5 +265,77 @@ describe('PUT /v1/activities/:id/membership', () => {
     expect(await membersOf(event)).toEqual([]);
     expect(await membersOf(full)).toEqual([{ userId: student.id }]);
     expect(await membersOf(started)).toEqual([]);
+  });
+});
+
+describe('PUT /v1/activities/:id/saved', () => {
+  let t: TestApp;
+  let host: TestUser;
+  let student: TestUser;
+  let event: string;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    host = await createUser(t.db);
+    student = await createUser(t.db);
+    const created = await t
+      .http()
+      .post('/v1/activities')
+      .set(await authHeader(host))
+      .send(body());
+    event = created.body.id as string;
+  });
+
+  afterAll(async () => {
+    await t.close();
+  });
+
+  const put = async (user: TestUser, id: string, payload: object) =>
+    t
+      .http()
+      .put(`/v1/activities/${id}/saved`)
+      .set(await authHeader(user))
+      .send(payload);
+
+  const bookmarksOf = (id: string) =>
+    t.db.select({ userId: saved.userId }).from(saved).where(eq(saved.activityId, id));
+
+  it('answers 204 to saving and unsaving, and a repeat changes nothing', async () => {
+    for (let i = 0; i < 2; i++) {
+      const response = await put(student, event, { saved: true });
+      expect(response.status).toBe(204);
+      expect(response.text).toBe('');
+    }
+    expect(await bookmarksOf(event)).toEqual([{ userId: student.id }]);
+
+    for (let i = 0; i < 2; i++) {
+      expect((await put(student, event, { saved: false })).status).toBe(204);
+    }
+    expect(await bookmarksOf(event)).toEqual([]);
+  });
+
+  it.each([
+    ['an id that is not a UUID', 'not-a-uuid', { saved: true }],
+    ['a missing "saved"', undefined, {}],
+    ['a "saved" that is not a boolean', undefined, { saved: 'yes' }],
+  ])('answers 422 UNICORE_INVALID_INPUT for %s', async (_label, id, payload) => {
+    const response = await put(student, id ?? event, payload);
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe('UNICORE_INVALID_INPUT');
+    expect(await bookmarksOf(event)).toEqual([]);
+  });
+
+  it('answers 404 UNICORE_NOT_FOUND for a missing event and for a removed user', async () => {
+    const removed = await createUser(t.db);
+    await t.db.insert(exclusions).values({ activityId: event, userId: removed.id });
+    for (const [user, id] of [
+      [student, randomUUID()],
+      [removed, event],
+    ] as const) {
+      const response = await put(user, id, { saved: true });
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('UNICORE_NOT_FOUND');
+    }
+    expect(await bookmarksOf(event)).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { activities, exclusions, organizations, participants } from '../db/schema.js';
+import { activities, exclusions, organizations, participants, saved } from '../db/schema.js';
 import { ActivitiesService } from './activities.service.js';
 
 let client: PGlite;
@@ -75,6 +75,23 @@ async function createOrganization(ownerId: string) {
     .values({ ownerId, name: 'Клуб настольных игр' })
     .returning({ id: organizations.id });
   return organization.id;
+}
+
+/** An event straight in the database: any start, including one in the past. */
+async function createEvent(hostId: string, options: { capacity?: number; startsAt?: Date } = {}) {
+  const [event] = await db
+    .insert(activities)
+    .values({
+      hostId,
+      title: 'Вечер настолок',
+      description: 'Играем в настольные игры и знакомимся',
+      category: 'Общение',
+      location: 'Корпус Г, 2-12',
+      startsAt: options.startsAt ?? new Date(tomorrow),
+      capacity: options.capacity ?? 8,
+    })
+    .returning({ id: activities.id });
+  return event.id;
 }
 
 describe('ActivitiesService.create for a student', () => {
@@ -252,23 +269,6 @@ describe('ActivitiesService.create', () => {
 });
 
 describe('ActivitiesService.setJoined', () => {
-  /** An event straight in the database: any start, including one in the past. */
-  async function createEvent(hostId: string, options: { capacity?: number; startsAt?: Date } = {}) {
-    const [event] = await db
-      .insert(activities)
-      .values({
-        hostId,
-        title: 'Вечер настолок',
-        description: 'Играем в настольные игры и знакомимся',
-        category: 'Общение',
-        location: 'Корпус Г, 2-12',
-        startsAt: options.startsAt ?? new Date(tomorrow),
-        capacity: options.capacity ?? 8,
-      })
-      .returning({ id: activities.id });
-    return event.id;
-  }
-
   async function membersOf(activityId: string) {
     return db
       .select({ userId: participants.userId, isCohost: participants.isCohost })
@@ -398,6 +398,69 @@ describe('ActivitiesService.setJoined', () => {
     const host = await createUser(db);
     const event = await createEvent(host.id);
     expect(await errorCode(service.setJoined(randomUUID(), event, true, now))).toBe(
+      'UNICORE_AUTH_REQUIRED',
+    );
+  });
+});
+
+describe('ActivitiesService.setSaved', () => {
+  async function bookmarksOf(activityId: string) {
+    return db.select({ userId: saved.userId }).from(saved).where(eq(saved.activityId, activityId));
+  }
+
+  it('bookmarks once and takes the bookmark off, however many times it is asked', async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const event = await createEvent(host.id);
+    await service.setSaved(user.id, event, true);
+    await service.setSaved(user.id, event, true);
+    expect(await bookmarksOf(event)).toEqual([{ userId: user.id }]);
+
+    await service.setSaved(user.id, event, false);
+    await service.setSaved(user.id, event, false);
+    expect(await bookmarksOf(event)).toEqual([]);
+  });
+
+  it("changes only the user's own bookmark", async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const other = await createUser(db);
+    const event = await createEvent(host.id);
+    await service.setSaved(other.id, event, true);
+    await service.setSaved(user.id, event, true);
+    await service.setSaved(user.id, event, false);
+    expect(await bookmarksOf(event)).toEqual([{ userId: other.id }]);
+  });
+
+  it('lets the host, a partner and anyone on a started event bookmark it', async () => {
+    const host = await createUser(db);
+    const partner = await createUser(db, { kind: 'partner' });
+    const student = await createUser(db);
+    const started = await createEvent(host.id, { startsAt: new Date('2020-01-01T10:00:00Z') });
+    for (const user of [host, partner, student]) await service.setSaved(user.id, started, true);
+    expect((await bookmarksOf(started)).map((row) => row.userId).sort()).toEqual(
+      [host.id, partner.id, student.id].sort(),
+    );
+  });
+
+  it('answers UNICORE_NOT_FOUND for a missing event and for a removed user', async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const event = await createEvent(host.id);
+    await db.insert(exclusions).values({ activityId: event, userId: user.id });
+    for (const isSaved of [true, false]) {
+      expect(await errorCode(service.setSaved(user.id, randomUUID(), isSaved))).toBe(
+        'UNICORE_NOT_FOUND',
+      );
+      expect(await errorCode(service.setSaved(user.id, event, isSaved))).toBe('UNICORE_NOT_FOUND');
+    }
+    expect(await bookmarksOf(event)).toEqual([]);
+  });
+
+  it('answers UNICORE_AUTH_REQUIRED for a deleted account', async () => {
+    const host = await createUser(db);
+    const event = await createEvent(host.id);
+    expect(await errorCode(service.setSaved(randomUUID(), event, true))).toBe(
       'UNICORE_AUTH_REQUIRED',
     );
   });

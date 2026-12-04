@@ -8,13 +8,20 @@ import {
 import { and, count, eq } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db, Tx } from '../db/database.js';
-import { activities, exclusions, organizations, participants, profiles } from '../db/schema.js';
+import {
+  activities,
+  exclusions,
+  organizations,
+  participants,
+  profiles,
+  saved,
+} from '../db/schema.js';
 
 /** At most this many tags on an event, all different and from `eventTags`. */
 const maxTags = 4;
 
 /**
- * Events: creation and joining now; bookmarks (4.5) come next. The schema has already
+ * Events: creation, joining and bookmarks. The schema has already
  * trimmed the strings and checked lengths, ranges, the category, the coordinates and the
  * badge; this service checks what depends on the user, the database and the clock.
  */
@@ -129,6 +136,36 @@ export class ActivitiesService {
         throw new DomainError('UNICORE_FULL');
       }
       await tx.insert(participants).values({ activityId, userId }).onConflictDoNothing();
+    });
+  }
+
+  /**
+   * Bookmarks the event or takes the bookmark off; a repeat changes nothing. The host, a
+   * partner and a started event are fine. Throws UNICORE_AUTH_REQUIRED (the account was
+   * deleted) and UNICORE_NOT_FOUND (no event, or the user was removed from it).
+   */
+  async setSaved(userId: string, activityId: string, isSaved: boolean) {
+    await this.db.transaction(async (tx) => {
+      await accountKindOf(tx, userId);
+      // A share lock: bookmarks don't wait for each other, but a removal from the event
+      // (4.8) locks it FOR UPDATE, so a bookmark either sees the exclusion or ends before it
+      // and is taken off by it.
+      const [activity] = await tx
+        .select({ id: activities.id })
+        .from(activities)
+        .where(eq(activities.id, activityId))
+        .for('share');
+      if (!activity || (await isExcluded(tx, activityId, userId))) {
+        throw new DomainError('UNICORE_NOT_FOUND');
+      }
+
+      if (isSaved) {
+        await tx.insert(saved).values({ activityId, userId }).onConflictDoNothing();
+      } else {
+        await tx
+          .delete(saved)
+          .where(and(eq(saved.activityId, activityId), eq(saved.userId, userId)));
+      }
     });
   }
 }
