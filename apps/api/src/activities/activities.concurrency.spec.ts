@@ -1,0 +1,103 @@
+import { randomBytes } from 'node:crypto';
+import { count, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { Client, Pool } from 'pg';
+import { createUser } from '../../test/users.js';
+import { DomainError } from '../common/domain-error.js';
+import { type Db, migrationsFolder } from '../db/database.js';
+import { activities, participants } from '../db/schema.js';
+import { ActivitiesService } from './activities.service.js';
+
+/**
+ * A Postgres server, e.g. postgres://unicore:unicore@localhost:5432/unicore from
+ * docker-compose.dev.yml. PGlite has a single connection, so its locks never compete: the
+ * seat lock of `setJoined` can only be checked on a real server.
+ */
+const serverUrl = process.env.TEST_DATABASE_URL;
+
+// The default reporter names no skipped test, but it prints the output of a skipped file.
+if (!serverUrl) {
+  console.info(
+    'Skipped: concurrent joins are checked on Postgres only. Set TEST_DATABASE_URL, e.g.\n' +
+      'postgres://unicore:unicore@localhost:5432/unicore from apps/api/docker-compose.dev.yml.',
+  );
+}
+
+/** Runs one statement on the server through the database of TEST_DATABASE_URL. */
+async function onServer(statement: string) {
+  const client = new Client({ connectionString: serverUrl, connectionTimeoutMillis: 3000 });
+  await client.connect();
+  try {
+    await client.query(statement);
+  } finally {
+    await client.end();
+  }
+}
+
+describe.skipIf(!serverUrl)(
+  'ActivitiesService.setJoined on Postgres (skipped without TEST_DATABASE_URL)',
+  { timeout: 30_000 },
+  () => {
+    // A throwaway database of its own: the one in TEST_DATABASE_URL stays untouched, and
+    // runs don't collide. The role needs the right to create databases.
+    const name = `unicore_test_${randomBytes(4).toString('hex')}`;
+    let pool: Pool | undefined;
+    let db: Db;
+    let service: ActivitiesService;
+
+    beforeAll(async () => {
+      await onServer(`create database ${name}`);
+      const url = new URL(serverUrl!);
+      url.pathname = `/${name}`;
+      // A connection for each join, so all twenty transactions run at once.
+      pool = new Pool({ connectionString: url.href, max: 20, connectionTimeoutMillis: 3000 });
+      const postgres = drizzle({ client: pool });
+      await migrate(postgres, { migrationsFolder });
+      db = postgres;
+      service = new ActivitiesService(db);
+    });
+
+    afterAll(async () => {
+      await pool?.end();
+      await onServer(`drop database if exists ${name} with (force)`);
+    });
+
+    it('lets 4 of 20 parallel joins into an event for 5 with a student host', async () => {
+      const host = await createUser(db);
+      const students = await Promise.all(Array.from({ length: 20 }, () => createUser(db)));
+      const [event] = await db
+        .insert(activities)
+        .values({
+          hostId: host.id,
+          title: 'Вечер настолок',
+          description: 'Играем в настольные игры и знакомимся',
+          category: 'Общение',
+          location: 'Корпус Г, 2-12',
+          startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          // The host takes one seat: four are free.
+          capacity: 5,
+        })
+        .returning({ id: activities.id });
+
+      const results = await Promise.allSettled(
+        students.map((student) => service.setJoined(student.id, event.id, true)),
+      );
+
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(4);
+      const errors = results.flatMap((result) =>
+        result.status === 'rejected' ? [result.reason as unknown] : [],
+      );
+      expect(errors).toHaveLength(16);
+      for (const error of errors) {
+        expect(error).toBeInstanceOf(DomainError);
+        expect((error as DomainError).code).toBe('UNICORE_FULL');
+      }
+      const [members] = await db
+        .select({ value: count() })
+        .from(participants)
+        .where(eq(participants.activityId, event.id));
+      expect(members.value).toBe(4);
+    });
+  },
+);

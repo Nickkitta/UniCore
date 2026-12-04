@@ -89,6 +89,8 @@ npm -w apps/api run admin:revoke -- <email>  # take the admin role away
 
 # optional Postgres 18 on 127.0.0.1:5432 (user, password and database: unicore)
 docker compose -f apps/api/docker-compose.dev.yml up -d --wait
+# with it, the tests also check concurrent joins (skipped otherwise); they make and drop a throwaway database
+TEST_DATABASE_URL=postgres://unicore:unicore@localhost:5432/unicore npm -w apps/api test
 
 # the server and Postgres in Docker for testers, no Node needed (public JWT secret: local only)
 docker compose -f apps/api/docker-compose.yml up -d --build --wait

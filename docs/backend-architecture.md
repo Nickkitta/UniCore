@@ -629,7 +629,7 @@ sequenceDiagram
 | клиент              | `apiClient` и `httpRepository` с подменённым `fetch`    | Vitest в `apps/mobile`                                       |
 | браузерные сценарии | интерфейс против подменённых ответов нового API         | Playwright                                                   |
 
-PGlite — один процесс и одно соединение, поэтому блокировки в нём не конкурируют: для 4.10 нужен настоящий Postgres из `docker-compose.dev.yml`.
+PGlite — один процесс и одно соединение, поэтому блокировки в нём не конкурируют: для 4.10 нужен настоящий Postgres из `docker-compose.dev.yml`. Тест — `src/activities/activities.concurrency.spec.ts`, он идёт в обычном `vitest run` и без `TEST_DATABASE_URL` пропускается, сообщив в выводе, как его запустить. `TEST_DATABASE_URL` указывает на сервер: тест создаёт на нём временную базу `unicore_test_…`, применяет миграции и удаляет её после себя (роли нужно право создавать базы). Запуск: `docker compose -f apps/api/docker-compose.dev.yml up -d --wait`, затем `TEST_DATABASE_URL=postgres://unicore:unicore@localhost:5432/unicore npm -w apps/api test`.
 
 ## 11. Каталоги `apps/api`
 
@@ -654,7 +654,8 @@ apps/api/
                         в транзакции: поля по типу аккаунта, пара институт–группа по groups, интересы без повторов
     activities/         activities.controller.ts — POST /v1/activities; activities.service.ts — создание события
                         в транзакции: правила партнёра и бейджа, своё сообщество, теги, дата в будущем;
-                        запись и отмена под SELECT … FOR UPDATE по событию; закладки под FOR SHARE
+                        запись и отмена под SELECT … FOR UPDATE по событию; закладки под FOR SHARE;
+                        activities.concurrency.spec.ts — 20 параллельных записей на Postgres (TEST_DATABASE_URL)
     rooms/              rooms.controller.ts — GET …/room, POST …/messages; rooms.service.ts — roomAccess (организатор
                         или участник, иначе UNICORE_ROOM_DENIED), состав для организатора и помощников, последние
                         100 сообщений; сообщение — под FOR SHARE по событию; помощники и исключение — под
