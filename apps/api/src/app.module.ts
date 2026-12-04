@@ -13,6 +13,7 @@ import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { mailOptions } from './mail/mail.options.js';
 import { ProfileModule } from './profile/profile.module.js';
+import { SnapshotModule } from './snapshot/snapshot.module.js';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ProfileModule } from './profile/profile.module.js';
     AdminModule,
     ProfileModule,
     ActivitiesModule,
+    SnapshotModule,
   ],
 })
 export class AppModule {}

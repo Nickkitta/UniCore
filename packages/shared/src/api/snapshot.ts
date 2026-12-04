@@ -66,3 +66,5 @@ export const snapshotSchema = z.object({
   savedIds: z.array(z.string()),
   organizations: z.array(organizationSchema).optional(),
 });
+/** What the server sends; the app keeps using Snapshot from models.ts, which it fits. */
+export type SnapshotResponse = z.infer<typeof snapshotSchema>;

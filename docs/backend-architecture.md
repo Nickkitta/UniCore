@@ -571,7 +571,7 @@ sequenceDiagram
 1. свой профиль с почтой и `isAdmin`;
 2. справочник `groups`;
 3. свои сообщества;
-4. события без тех, откуда пользователь исключён, — с организатором, сообществом и числом участников без текущего пользователя одним запросом (`left join` и `group by`, без N+1);
+4. события без тех, откуда пользователь исключён, — с организатором, сообществом и числом участников без текущего пользователя одним запросом (`left join` и коррелированный подзапрос `count`, без N+1);
 5. фото этих событий по порядку — подписанные ссылки в `photoUrls`;
 6. `joinedIds` и `savedIds`.
 
@@ -658,7 +658,8 @@ apps/api/
     rooms/
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
-    snapshot/           сервис и snapshot.queries.ts
+    snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции
+                        repeatable read только для чтения, формулы hostInfo и attendees; snapshot.queries.ts — запросы
     admin/              admin.module.ts; admins.service.ts — выдача и снятие прав администратора, isAdmin;
                         partner-codes.service.ts — хеш промокода и погашение при регистрации партнёра;
                         позже — выдача промокодов, AdminGuard
