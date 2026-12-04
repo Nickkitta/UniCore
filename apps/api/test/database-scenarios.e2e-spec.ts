@@ -253,7 +253,7 @@ describe('PostgreSQL migration and permissions', () => {
       coordinates: { latitude: 48.7, longitude: 44.5 },
     };
     // The author uploads a photo; someone else can't put it on their event. Once attached, others
-    // read it by the signed links of the snapshot (below); that it can't be deleted is 5.6.
+    // read it by the signed links of the snapshot (below), and nobody deletes it: no route does.
     const upload = await t
       .http()
       .post('/v1/photos')
@@ -285,6 +285,11 @@ describe('PostgreSQL migration and permissions', () => {
     const id = await invite(author, { ...paid, photoIds: [photo] });
     const [attached] = await t.db.select().from(photos).where(eq(photos.id, photo));
     expect(attached).toMatchObject({ activityId: id, position: 0 });
+    // Deleting the attached photo deleted nothing; here there is no such route at all (5.6).
+    expect(await outcome(call(author, 'delete', `/photos/${photo}`))).toBe('UNICORE_NOT_FOUND');
+    const [kept] = await t.db.select().from(photos).where(eq(photos.id, photo));
+    expect(kept).toMatchObject({ activityId: id, position: 0 });
+    expect(await t.files.get(photo)).toBeDefined();
 
     expect(await patchProfile(author, { theme: 'light' })).toBe('ok');
     // Another user's theme goes to their own profile only: PATCH /v1/profile has no target.
