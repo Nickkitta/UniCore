@@ -655,7 +655,9 @@ apps/api/
     activities/         activities.controller.ts — POST /v1/activities; activities.service.ts — создание события
                         в транзакции: правила партнёра и бейджа, своё сообщество, теги, дата в будущем;
                         запись и отмена под SELECT … FOR UPDATE по событию; закладки под FOR SHARE
-    rooms/
+    rooms/              rooms.controller.ts — GET …/room, POST …/messages; rooms.service.ts — roomAccess (организатор
+                        или участник, иначе UNICORE_ROOM_DENIED), состав для организатора и помощников, последние
+                        100 сообщений; сообщение — под FOR SHARE по событию; позже — помощники и исключение
     photos/             загрузка, раздача, подпись ссылок, уборка
     storage/            драйверы диска и памяти
     snapshot/           snapshot.controller.ts — GET /v1/snapshot; snapshot.service.ts — сборка ответа в транзакции

@@ -13,6 +13,8 @@ export const eventRoomSchema = z.object({
     z.object({ id: z.string(), name: z.string(), body: z.string(), sentAt: z.string() }),
   ),
 });
+/** What the server sends; the app keeps using EventRoom from models.ts, which it fits. */
+export type EventRoomResponse = z.infer<typeof eventRoomSchema>;
 
 /** POST /v1/activities/:id/messages */
 export const postMessageRequestSchema = z.object({ body: textSchema(1, 1000) });
