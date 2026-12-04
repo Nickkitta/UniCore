@@ -5,18 +5,18 @@ import {
   type CreateActivityResponse,
   eventTags,
 } from '@unicore/shared';
-import { eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db, Tx } from '../db/database.js';
-import { activities, organizations, profiles } from '../db/schema.js';
+import { activities, exclusions, organizations, participants, profiles } from '../db/schema.js';
 
 /** At most this many tags on an event, all different and from `eventTags`. */
 const maxTags = 4;
 
 /**
- * Events: creation now; joining (4.4) and bookmarks (4.5) come next. The schema has already
+ * Events: creation and joining now; bookmarks (4.5) come next. The schema has already
  * trimmed the strings and checked lengths, ranges, the category, the coordinates and the
- * badge; this service checks what depends on the author, the database and the clock.
+ * badge; this service checks what depends on the user, the database and the clock.
  */
 @Injectable()
 export class ActivitiesService {
@@ -36,14 +36,9 @@ export class ActivitiesService {
   ): Promise<CreateActivityResponse> {
     // One transaction: in 5.3 the photos are attached in it too.
     return this.db.transaction(async (tx) => {
-      const [author] = await tx
-        .select({ accountKind: profiles.accountKind })
-        .from(profiles)
-        .where(eq(profiles.id, userId));
-      if (!author) throw new DomainError('UNICORE_AUTH_REQUIRED');
-
+      const accountKind = await accountKindOf(tx, userId);
       const organizationId = input.organizationId ?? null;
-      if (author.accountKind === 'partner') {
+      if (accountKind === 'partner') {
         if (!input.partnerBadge) {
           throw new DomainError(
             'UNICORE_INVALID_INPUT',
@@ -86,6 +81,88 @@ export class ActivitiesService {
       return { id: created.id };
     });
   }
+
+  /**
+   * Joins the event or leaves it; the request sets the wanted state, so a repeat changes
+   * nothing. Leaving takes the cohost role too, and works after the start. Throws
+   * UNICORE_AUTH_REQUIRED (the account was deleted), UNICORE_NOT_FOUND (no event, or the user
+   * was removed from it), UNICORE_HOST, UNICORE_PARTNER_JOIN, UNICORE_PAST and UNICORE_FULL.
+   */
+  async setJoined(userId: string, activityId: string, joined: boolean, now = new Date()) {
+    await this.db.transaction(async (tx) => {
+      const accountKind = await accountKindOf(tx, userId);
+      // Locked: concurrent joins of this event wait here, so counting the seats and taking
+      // one happen as a single step (the concurrency test is 4.10).
+      const [activity] = await tx
+        .select({
+          id: activities.id,
+          hostId: activities.hostId,
+          startsAt: activities.startsAt,
+          capacity: activities.capacity,
+        })
+        .from(activities)
+        .where(eq(activities.id, activityId))
+        .for('update');
+      if (!activity || (await isExcluded(tx, activityId, userId))) {
+        throw new DomainError('UNICORE_NOT_FOUND');
+      }
+      if (activity.hostId === userId) throw new DomainError('UNICORE_HOST');
+
+      const membership = and(
+        eq(participants.activityId, activityId),
+        eq(participants.userId, userId),
+      );
+      if (!joined) {
+        // The cohost flag lives in this row and goes with it.
+        await tx.delete(participants).where(membership);
+        return;
+      }
+
+      if (accountKind === 'partner') throw new DomainError('UNICORE_PARTNER_JOIN');
+      const [member] = await tx
+        .select({ userId: participants.userId })
+        .from(participants)
+        .where(membership);
+      if (member) return;
+      if (activity.startsAt <= now) throw new DomainError('UNICORE_PAST');
+      if ((await occupiedSeats(tx, activity)) >= activity.capacity) {
+        throw new DomainError('UNICORE_FULL');
+      }
+      await tx.insert(participants).values({ activityId, userId }).onConflictDoNothing();
+    });
+  }
+}
+
+/** The kind of the user's account; no profile means the account was deleted after sign-in. */
+async function accountKindOf(tx: Tx, userId: string) {
+  const [profile] = await tx
+    .select({ accountKind: profiles.accountKind })
+    .from(profiles)
+    .where(eq(profiles.id, userId));
+  if (!profile) throw new DomainError('UNICORE_AUTH_REQUIRED');
+  return profile.accountKind;
+}
+
+/** Whether the user was removed from the event: then it doesn't exist for them. */
+async function isExcluded(tx: Tx, activityId: string, userId: string) {
+  const rows = await tx
+    .select({ userId: exclusions.userId })
+    .from(exclusions)
+    .where(and(eq(exclusions.activityId, activityId), eq(exclusions.userId, userId)));
+  return rows.length > 0;
+}
+
+/** Taken seats: one for a student host (a partner host takes none) plus the participants. */
+async function occupiedSeats(tx: Tx, activity: { id: string; hostId: string }) {
+  const [host] = await tx
+    .select({ accountKind: profiles.accountKind })
+    .from(profiles)
+    .where(eq(profiles.id, activity.hostId));
+  const [members] = await tx
+    .select({ value: count() })
+    .from(participants)
+    .where(eq(participants.activityId, activity.id));
+  return (host?.accountKind === 'partner' ? 0 : 1) + members.value;
 }
 
 /** Only the owner publishes on behalf of a community; a missing one is answered the same way. */

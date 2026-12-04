@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser } from '../../test/users.js';
 import { DomainError } from '../common/domain-error.js';
 import { type Db, migrationsFolder } from '../db/database.js';
-import { activities, organizations } from '../db/schema.js';
+import { activities, exclusions, organizations, participants } from '../db/schema.js';
 import { ActivitiesService } from './activities.service.js';
 
 let client: PGlite;
@@ -246,6 +246,158 @@ describe('ActivitiesService.create', () => {
 
   it('answers UNICORE_AUTH_REQUIRED for a deleted account', async () => {
     expect(await errorCode(service.create(randomUUID(), input(), now))).toBe(
+      'UNICORE_AUTH_REQUIRED',
+    );
+  });
+});
+
+describe('ActivitiesService.setJoined', () => {
+  /** An event straight in the database: any start, including one in the past. */
+  async function createEvent(hostId: string, options: { capacity?: number; startsAt?: Date } = {}) {
+    const [event] = await db
+      .insert(activities)
+      .values({
+        hostId,
+        title: 'Вечер настолок',
+        description: 'Играем в настольные игры и знакомимся',
+        category: 'Общение',
+        location: 'Корпус Г, 2-12',
+        startsAt: options.startsAt ?? new Date(tomorrow),
+        capacity: options.capacity ?? 8,
+      })
+      .returning({ id: activities.id });
+    return event.id;
+  }
+
+  async function membersOf(activityId: string) {
+    return db
+      .select({ userId: participants.userId, isCohost: participants.isCohost })
+      .from(participants)
+      .where(eq(participants.activityId, activityId));
+  }
+
+  it('joins once, however many times it is asked', async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const event = await createEvent(host.id);
+    await service.setJoined(user.id, event, true, now);
+    await service.setJoined(user.id, event, true, now);
+    expect(await membersOf(event)).toEqual([{ userId: user.id, isCohost: false }]);
+  });
+
+  it('leaves with the cohost role, and leaving again changes nothing', async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const stranger = await createUser(db);
+    const event = await createEvent(host.id);
+    await db.insert(participants).values({ activityId: event, userId: user.id, isCohost: true });
+
+    await service.setJoined(user.id, event, false, now);
+    expect(await membersOf(event)).toEqual([]);
+    await service.setJoined(user.id, event, false, now);
+    await service.setJoined(stranger.id, event, false, now);
+
+    // Joining again doesn't bring the role back.
+    await service.setJoined(user.id, event, true, now);
+    expect(await membersOf(event)).toEqual([{ userId: user.id, isCohost: false }]);
+  });
+
+  it('answers UNICORE_NOT_FOUND for a missing event and for a removed user', async () => {
+    const host = await createUser(db);
+    const user = await createUser(db);
+    const event = await createEvent(host.id);
+    await db.insert(exclusions).values({ activityId: event, userId: user.id });
+    for (const joined of [true, false]) {
+      expect(await errorCode(service.setJoined(user.id, randomUUID(), joined, now))).toBe(
+        'UNICORE_NOT_FOUND',
+      );
+      expect(await errorCode(service.setJoined(user.id, event, joined, now))).toBe(
+        'UNICORE_NOT_FOUND',
+      );
+    }
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it('answers UNICORE_HOST to the host, joining or leaving', async () => {
+    const host = await createUser(db);
+    const event = await createEvent(host.id);
+    for (const joined of [true, false]) {
+      expect(await errorCode(service.setJoined(host.id, event, joined, now))).toBe('UNICORE_HOST');
+    }
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it('answers UNICORE_PARTNER_JOIN to a partner, who may still leave', async () => {
+    const host = await createUser(db);
+    const partner = await createUser(db, { kind: 'partner' });
+    const event = await createEvent(host.id);
+    expect(await errorCode(service.setJoined(partner.id, event, true, now))).toBe(
+      'UNICORE_PARTNER_JOIN',
+    );
+    await service.setJoined(partner.id, event, false, now);
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it('answers UNICORE_PAST once the event has started, but lets members stay and leave', async () => {
+    const host = await createUser(db);
+    const member = await createUser(db);
+    const late = await createUser(db);
+    const event = await createEvent(host.id, { startsAt: new Date('2026-12-04T18:00:00Z') });
+    await service.setJoined(member.id, event, true, now);
+
+    const started = new Date('2026-12-04T18:00:00Z');
+    const later = new Date('2026-12-04T19:00:00Z');
+    for (const moment of [started, later]) {
+      expect(await errorCode(service.setJoined(late.id, event, true, moment))).toBe('UNICORE_PAST');
+    }
+    await service.setJoined(member.id, event, true, later);
+    expect(await membersOf(event)).toEqual([{ userId: member.id, isCohost: false }]);
+    await service.setJoined(member.id, event, false, later);
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it('counts the seat of a student host and answers UNICORE_FULL', async () => {
+    const host = await createUser(db);
+    const [first, second, third] = await Promise.all([
+      createUser(db),
+      createUser(db),
+      createUser(db),
+    ]);
+    const event = await createEvent(host.id, { capacity: 3 });
+    await service.setJoined(first.id, event, true, now);
+    await service.setJoined(second.id, event, true, now);
+    expect(await errorCode(service.setJoined(third.id, event, true, now))).toBe('UNICORE_FULL');
+    expect(await membersOf(event)).toHaveLength(2);
+
+    await service.setJoined(first.id, event, false, now);
+    await service.setJoined(third.id, event, true, now);
+    expect((await membersOf(event)).map((member) => member.userId).sort()).toEqual(
+      [second.id, third.id].sort(),
+    );
+  });
+
+  it('gives every seat of a partner event to students (4.3)', async () => {
+    const partner = await createUser(db, { kind: 'partner' });
+    const [first, second, third] = await Promise.all([
+      createUser(db),
+      createUser(db),
+      createUser(db),
+    ]);
+    const { id: event } = await service.create(
+      partner.id,
+      input({ capacity: 2, partnerBadge: 'Стажировка' }),
+      now,
+    );
+    await service.setJoined(first.id, event, true, now);
+    await service.setJoined(second.id, event, true, now);
+    expect(await errorCode(service.setJoined(third.id, event, true, now))).toBe('UNICORE_FULL');
+    expect(await membersOf(event)).toHaveLength(2);
+  });
+
+  it('answers UNICORE_AUTH_REQUIRED for a deleted account', async () => {
+    const host = await createUser(db);
+    const event = await createEvent(host.id);
+    expect(await errorCode(service.setJoined(randomUUID(), event, true, now))).toBe(
       'UNICORE_AUTH_REQUIRED',
     );
   });

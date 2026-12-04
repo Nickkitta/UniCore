@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { count, eq } from 'drizzle-orm';
-import { activities, organizations } from '../src/db/schema.js';
+import { activities, exclusions, organizations, participants } from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
@@ -164,5 +164,106 @@ describe('POST /v1/activities', () => {
       featured: false,
       seedKey: null,
     });
+  });
+});
+
+describe('PUT /v1/activities/:id/membership', () => {
+  let t: TestApp;
+  let host: TestUser;
+  let student: TestUser;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    host = await createUser(t.db);
+    student = await createUser(t.db);
+  });
+
+  afterAll(async () => {
+    await t.close();
+  });
+
+  const put = async (user: TestUser, id: string, payload: object) =>
+    t
+      .http()
+      .put(`/v1/activities/${id}/membership`)
+      .set(await authHeader(user))
+      .send(payload);
+
+  /** An event straight in the database, so its start may be in the past. */
+  async function createEvent(options: { capacity?: number; startsAt?: Date } = {}) {
+    const [event] = await t.db
+      .insert(activities)
+      .values({
+        hostId: host.id,
+        title: 'Вечер настолок',
+        description: 'Играем в настольные игры и знакомимся',
+        category: 'Общение',
+        location: 'Корпус Г, 2-12',
+        startsAt: options.startsAt ?? new Date(Date.now() + 24 * 60 * 60 * 1000),
+        capacity: options.capacity ?? 8,
+      })
+      .returning({ id: activities.id });
+    return event.id;
+  }
+
+  const membersOf = (id: string) =>
+    t.db
+      .select({ userId: participants.userId })
+      .from(participants)
+      .where(eq(participants.activityId, id));
+
+  it('answers 204 to joining and leaving, and a repeat changes nothing', async () => {
+    const event = await createEvent();
+    for (let i = 0; i < 2; i++) {
+      const response = await put(student, event, { joined: true });
+      expect(response.status).toBe(204);
+      expect(response.text).toBe('');
+    }
+    expect(await membersOf(event)).toEqual([{ userId: student.id }]);
+
+    for (let i = 0; i < 2; i++) {
+      expect((await put(student, event, { joined: false })).status).toBe(204);
+    }
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it.each([
+    ['an id that is not a UUID', 'not-a-uuid', { joined: true }],
+    ['a missing "joined"', undefined, {}],
+    ['a "joined" that is not a boolean', undefined, { joined: 'yes' }],
+  ])('answers 422 UNICORE_INVALID_INPUT for %s', async (_label, id, payload) => {
+    const event = await createEvent();
+    const response = await put(student, id ?? event, payload);
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe('UNICORE_INVALID_INPUT');
+    expect(await membersOf(event)).toEqual([]);
+  });
+
+  it('answers the rules of the service with their codes and statuses', async () => {
+    const partner = await createUser(t.db, { kind: 'partner' });
+    const removed = await createUser(t.db);
+    const event = await createEvent();
+    await t.db.insert(exclusions).values({ activityId: event, userId: removed.id });
+    // The host takes one of the two seats, the student the other.
+    const full = await createEvent({ capacity: 2 });
+    expect((await put(student, full, { joined: true })).status).toBe(204);
+    const started = await createEvent({ startsAt: new Date(Date.now() - 60_000) });
+
+    const cases: [TestUser, string, number, string][] = [
+      [student, randomUUID(), 404, 'UNICORE_NOT_FOUND'],
+      [removed, event, 404, 'UNICORE_NOT_FOUND'],
+      [host, event, 409, 'UNICORE_HOST'],
+      [partner, event, 409, 'UNICORE_PARTNER_JOIN'],
+      [removed, full, 409, 'UNICORE_FULL'],
+      [student, started, 409, 'UNICORE_PAST'],
+    ];
+    for (const [user, id, status, code] of cases) {
+      const response = await put(user, id, { joined: true });
+      expect(response.status, code).toBe(status);
+      expect(response.body.error.code).toBe(code);
+    }
+    expect(await membersOf(event)).toEqual([]);
+    expect(await membersOf(full)).toEqual([{ userId: student.id }]);
+    expect(await membersOf(started)).toEqual([]);
   });
 });
