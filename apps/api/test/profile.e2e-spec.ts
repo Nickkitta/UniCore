@@ -1,6 +1,6 @@
 import { errorMessages } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
-import { admins, groups, profiles, users } from '../src/db/schema.js';
+import { admins, profiles, users } from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
@@ -8,9 +8,8 @@ describe('PATCH /v1/profile', () => {
   let t: TestApp;
 
   beforeAll(async () => {
+    // The list of groups comes with the migrations (6.3).
     t = await createTestApp();
-    // The list of groups is filled by the seeder (6.3).
-    await t.db.insert(groups).values({ faculty: 'ИМИТ', groupName: 'ПИ-231' });
   });
 
   afterAll(async () => {

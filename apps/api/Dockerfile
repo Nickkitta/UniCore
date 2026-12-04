@@ -29,6 +29,8 @@ COPY packages/shared/src packages/shared/src
 COPY --from=build /app/apps/api/dist apps/api/dist
 # Migrations are applied at startup; the server looks for them next to dist.
 COPY apps/api/drizzle apps/api/drizzle
+# The seed sets, next to dist too: `docker compose exec api node dist/cli/seed.js`.
+COPY apps/api/seed apps/api/seed
 
 WORKDIR /app/apps/api
 # PGlite folder when DATABASE_URL is not set (the compose file uses Postgres instead) and the

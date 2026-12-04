@@ -21,7 +21,7 @@ async function main() {
     if (!known.has(args[i])) throw new Error(`Неизвестный параметр ${args[i]}`);
     if (['--file', '--start-date'].includes(args[i])) i++;
   }
-  const fixturePath = path.resolve(root, option('--file', 'supabase/seeds/starter.json'));
+  const fixturePath = path.resolve(root, option('--file', 'apps/api/seed/starter.json'));
   const today = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Volgograd',
     year: 'numeric',

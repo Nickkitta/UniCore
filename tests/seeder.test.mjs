@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { applySeedRows, buildSeedPlan } from '../scripts/seed-core.mjs';
 const fixture = JSON.parse(
-  await readFile(new URL('../supabase/seeds/starter.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../apps/api/seed/starter.json', import.meta.url), 'utf8'),
 );
 function fakeClient() {
   const tables = new Map(

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import { starterGroups } from '@unicore/shared';
 import { countAppliedMigrations, describeDatabase, migrationsFolder } from './database.js';
 
 const tables = [
@@ -100,6 +101,18 @@ describe('migrations', () => {
       `select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
     expect(rows.map((row) => row.table_name)).toEqual(tables);
+  });
+
+  it('fill the list of groups with starterGroups of the catalog', async () => {
+    // A change in catalog.ts fails this until a new migration brings the table in line.
+    const { rows } = await client.query<{ faculty: string; group_name: string }>(
+      'select faculty, group_name from groups',
+    );
+    const pair = (faculty: string, group: string) => `${faculty} · ${group}`;
+    expect(rows).toHaveLength(starterGroups.length);
+    expect(rows.map((row) => pair(row.faculty, row.group_name)).sort()).toEqual(
+      starterGroups.map((row) => pair(row.faculty, row.group)).sort(),
+    );
   });
 });
 

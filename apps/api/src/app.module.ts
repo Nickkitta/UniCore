@@ -16,6 +16,7 @@ import { mailOptions } from './mail/mail.options.js';
 import { PhotosModule } from './photos/photos.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
+import { SeedModule } from './seed/seed.module.js';
 import { SnapshotModule } from './snapshot/snapshot.module.js';
 import { StorageModule } from './storage/storage.module.js';
 
@@ -57,6 +58,8 @@ import { StorageModule } from './storage/storage.module.js';
     SnapshotModule,
     RoomsModule,
     PhotosModule,
+    // No routes: the seed commands call it.
+    SeedModule,
   ],
 })
 export class AppModule {}

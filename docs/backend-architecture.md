@@ -102,6 +102,7 @@ flowchart TB
   health["HealthModule"]
   mail["MailModule"]
   storage["StorageModule"]
+  seed["SeedModule"]
   auth --> mail
   auth --> admin
   snapshot --> photos
@@ -110,22 +111,23 @@ flowchart TB
 
 `AppModule` импортирует все модули; стрелки — зависимости между функциональными модулями. Циклов нет: проверка прав администратора — отдельный guard в `AdminModule`, а `AuthModule` берёт у него только `PartnerCodesService`.
 
-| Модуль                        | Отвечает за                                                                              | Адреса                                                                                      | Пишет в таблицы                                                         |
-| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`                   | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens` |
-| `ProfileModule`               | свой профиль и тема                                                                      | `PATCH /v1/profile`                                                                         | `profiles`                                                              |
-| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                              | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)              |
-| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                                | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                       |
-| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                                     | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                         |
-| `SnapshotModule`              | сборка снимка, только чтение                                                             | `GET /v1/snapshot`                                                                          | —                                                                       |
-| `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard` | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                               |
-| `HealthModule`                | проверка живости сервера и базы                                                          | `GET /v1/health`                                                                            | —                                                                       |
-| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`       | —                                                                                           | —                                                                       |
-| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                | —                                                                                           | —                                                                       |
+| Модуль                        | Отвечает за                                                                              | Адреса                                                                                      | Пишет в таблицы                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`                   | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens`          |
+| `ProfileModule`               | свой профиль и тема                                                                      | `PATCH /v1/profile`                                                                         | `profiles`                                                                       |
+| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                              | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)                       |
+| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                                | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                                |
+| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                                     | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                                  |
+| `SnapshotModule`              | сборка снимка, только чтение                                                             | `GET /v1/snapshot`                                                                          | —                                                                                |
+| `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard` | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                                        |
+| `HealthModule`                | проверка живости сервера и базы                                                          | `GET /v1/health`                                                                            | —                                                                                |
+| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`       | —                                                                                           | —                                                                                |
+| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                | —                                                                                           | —                                                                                |
+| `SeedModule`                  | сидер: наборы тестовых данных из `apps/api/seed/`, команды `seed*` (раздел 7.4)          | —                                                                                           | `users`, `profiles`, `organizations`, `activities` — только строки своих наборов |
 
-Таблицы `organizations` и `groups` пишет только сидер (этап 6), адресов для них нет.
+Таблицу `organizations` пишет только сидер, адресов для неё нет. Справочник `groups` заполняет миграция `…_groups` (задача 6.3), и больше его не пишет никто.
 
-**Правило владения:** писать в таблицу может только модуль из последней колонки. Читать чужие таблицы через Drizzle можно — так работает снимок, который собирает данные всех модулей одним набором запросов.
+**Правило владения:** писать в таблицу может только модуль из последней колонки. Читать чужие таблицы через Drizzle можно — так работает снимок, который собирает данные всех модулей одним набором запросов. Исключение — `SeedModule`: строки своих наборов (с `seed_key`) он пишет сам, в том числе в таблицы `AuthModule` и `ActivitiesModule`. Их сервисы этого не умеют: сидеру нужны постоянные id, `seed_key`, подтверждённая почта и прошедшие даты у `seed:refresh`, а ветки ради сидера в регистрации и создании событий не нужны (решение 05.12.2026).
 
 ### Слои внутри модуля
 
@@ -497,6 +499,8 @@ erDiagram
 
 Списки значений в CHECK берутся из `packages/shared` — тех же, что проверяют схемы API: категории, темы, виды аккаунта и события, курс, бейджи партнёров. Литералом в `schema.ts` остаётся только назначение одноразового токена (`verify_email`). Если список или порядок значений поменяется, `db:generate` создаст миграцию с новым CHECK.
 
+Справочник групп — данные, а не схема: его заполняет пользовательская миграция `20261204223916_groups` (`db:generate -- --custom`), один `insert` пар `starterGroups` из `packages/shared/src/catalog.ts`. Сам `db:generate` изменение каталога не заметит, поэтому `src/db/database.spec.ts` сверяет таблицу после миграций со `starterGroups`: если каталог поменялся без новой миграции, тест падает. Новая миграция добавляет или удаляет пары; на выбранные раньше группы профилей она не влияет — пару проверяет сервис, и только когда она меняется.
+
 ## 7. Ключевые сценарии
 
 ### 7.1 Запись на событие
@@ -579,6 +583,27 @@ sequenceDiagram
 
 Поле `photoPaths` новый API не отдаёт: интерфейс читает только `photoUrls`, а пути Storage были деталью Supabase. Формулы `attendees`, `hostInfo` и партнёрских полей — в задаче 4.6 плана.
 
+### 7.4 Сидер
+
+Наполняет базу набором тестовых данных: `apps/api/seed/starter.json` — 12 студентов, 4 сообщества, 16 событий. Формат набора — тот же, что у сидера Supabase.
+
+```mermaid
+flowchart LR
+  set["набор JSON"] --> plan["buildSeedPlan<br/>проверка, постоянные id"]
+  plan --> check["проверка владения<br/>только чтение"]
+  check --> file["пароли новых аккаунтов<br/>в файл, pending"]
+  file --> tx["одна транзакция:<br/>проверка ещё раз,<br/>insert … on conflict do nothing"]
+  tx --> done["в файле — created"]
+```
+
+- **Код:** `src/seed/`. План — `seed-plan.ts`, файл паролей — `seed-accounts.ts`, запись — `SeedService` в `SeedModule`. Команды — `src/cli/seed.commands.ts`.
+- **Постоянные id.** `buildSeedPlan` выводит id из пространства имён набора, типа и ключа строки (`seedId`: sha1 → UUID, как у сидера Supabase) и метит строки `seed_key` вида `<набор>:<тип>:<ключ>`. Поэтому повторный запуск находит свои строки и добавляет только недостающие.
+- **Проверка набора** — до базы: длины, списки значений из `packages/shared`, связи, почта только `@example.com`, пара институт–группа из `starterGroups`, даты. Ошибка — `DomainError('UNICORE_INVALID_INPUT')` с именем строки.
+- **Владение.** Сидер не трогает чужое. Если под id или `seed_key` набора лежит строка с другой меткой, если у аккаунта набора другая почта или почта набора занята другим аккаунтом, — это конфликт: ничего не пишется, даже файл паролей. Существующие строки набора не меняются: правки названий и профилей сохраняются.
+- **Аккаунты.** У каждого нового аккаунта случайный пароль. Файл `<SEED_ACCOUNTS_DIR>/<набор>.accounts.json` пишется до транзакции со статусом `pending`, после коммита статус меняется на `created`. Если запуск упал, следующий берёт те же пароли. Почта подтверждена, вход — сразу. Пароли в консоль не выводятся. Если файл потерян, пароли существующих аккаунтов неизвестны, и `seed` сообщает, сколько их.
+- **`seed:refresh`** — то же, что `seed`, и ещё переносит `starts_at` событий набора на даты от `--start-date` (по умолчанию сегодня по Волгограду): `update … where id = … and seed_key = …`.
+- **`seed:preview`** проверяет набор и печатает события, не открывая базу. Поэтому он работает без `.env` и при запущенном сервере: `runCommand` не создаёт приложение для `OfflineCommand`, а `AppModule` импортирует только для команд с базой.
+
 ## 8. Конфигурация
 
 Переменные проверяются zod-схемой при старте; без обязательной сервер не запускается и называет её.
@@ -593,6 +618,7 @@ sequenceDiagram
 | `FILES_SECRET`                    | обязательна             | подпись ссылок на фото, не короче 32 символов и не равна `JWT_SECRET`                                                                                                                               |
 | `PUBLIC_BASE_URL`                 | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
 | `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
+| `SEED_ACCOUNTS_DIR`               | `.local/unicore-seed`   | каталог файлов с паролями аккаунтов сидера (`<набор>.accounts.json`), путь от рабочего каталога; нужен только командам `seed` и `seed:refresh`                                                      |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
 | `MAIL_TRANSPORT`                  | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
 | `SMTP_URL`, `MAIL_FROM`           | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
@@ -687,9 +713,13 @@ apps/api/
     mail/               mail.options.ts — транспорт @nestjs/mail из MAIL_TRANSPORT: SMTP или лог
     health/
     cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest
-                        из AppModule, строка «База: …», коды выхода 0/1/2); admin.commands.ts; входные файлы
-                        admin-grant.ts, admin-revoke.ts; photos.commands.ts и photos-cleanup.ts. Скрипты запускают dist/cli/…
-  seed/                 сидер и наборы (этап 6)
+                        из AppModule, строка «База: …», коды выхода 0/1/2; OfflineCommand — без приложения и базы);
+                        admin.commands.ts; входные файлы admin-grant.ts, admin-revoke.ts; photos.commands.ts и
+                        photos-cleanup.ts; seed.commands.ts и seed.ts, seed-refresh.ts, seed-preview.ts. Скрипты
+                        запускают dist/cli/…
+    seed/               seed-plan.ts — проверка набора и строки с постоянными id; seed-accounts.ts — файл паролей;
+                        seed.service.ts — запись набора одной транзакцией (раздел 7.4); seed.module.ts
+  seed/                 наборы сидера (JSON), рядом с dist, как drizzle/: starter.json
   drizzle/              сгенерированные SQL-миграции
   test/                 e2e-тесты; app.ts — createTestApp (с mailbox — InMemoryMailTransport), users.ts — createUser
                         (пароль testPassword) и authHeader; partner-codes.ts — createPartnerCode; routes.ts —

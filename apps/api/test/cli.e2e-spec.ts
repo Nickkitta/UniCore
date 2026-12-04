@@ -1,14 +1,16 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { eq, inArray } from 'drizzle-orm';
+import { asc, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { adminGrant, adminRevoke } from '../src/cli/admin.commands.js';
-import { type CliIo, type Command, runCommand } from '../src/cli/cli.js';
+import { type CliIo, type Command, type OfflineCommand, runCommand } from '../src/cli/cli.js';
 import { photosCleanup } from '../src/cli/photos.commands.js';
+import { seed, seedPreview, seedRefresh } from '../src/cli/seed.commands.js';
 import { type Db, migrationsFolder } from '../src/db/database.js';
-import { admins, photos } from '../src/db/schema.js';
+import { activities, admins, organizations, photos, profiles, users } from '../src/db/schema.js';
+import type { SeedAccountsFile } from '../src/seed/seed-accounts.js';
 import { unattachedPhotoTtlMs } from '../src/photos/photos.service.js';
 import { DiskFileStorage } from '../src/storage/disk-file-storage.js';
 import { createUser, type TestUser } from './users.js';
@@ -36,9 +38,20 @@ const photosDir = await vi.hoisted(async () => {
   return process.env.PHOTOS_DIR;
 });
 
+// The passwords of seeded accounts, for the seed commands.
+const seedDir = await vi.hoisted(async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const nodePath = await import('node:path');
+  const parent = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'unicore-cli-seed-'));
+  process.env.SEED_ACCOUNTS_DIR = nodePath.join(parent, 'seed');
+  return process.env.SEED_ACCOUNTS_DIR;
+});
+
 afterAll(() => {
   rmSync(path.dirname(pgliteDir), { recursive: true, force: true });
   rmSync(path.dirname(photosDir), { recursive: true, force: true });
+  rmSync(path.dirname(seedDir), { recursive: true, force: true });
 });
 
 /** The first line of every command: which database it works on. */
@@ -63,7 +76,7 @@ const isAdmin = (userId: string) =>
   });
 
 /** Runs a command and collects what it printed. */
-async function run<Input>(command: Command<Input>, args: string[]) {
+async function run<Input>(command: Command<Input> | OfflineCommand<Input>, args: string[]) {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const io: CliIo = { out: (line) => stdout.push(line), err: (line) => stderr.push(line) };
@@ -179,6 +192,174 @@ describe('photos:cleanup', { timeout: 60_000 }, () => {
         'Команда не принимает аргументов',
         'Использование: npm -w apps/api run photos:cleanup',
       ],
+    });
+  });
+});
+
+describe('seed, seed:refresh and seed:preview', { timeout: 120_000 }, () => {
+  const accountsFile = () => path.resolve(seedDir, 'unicore-starter-v1.accounts.json');
+  const summary = 'Набор unicore-starter-v1 — пользователей: 12, сообществ: 4, событий: 16';
+  const usage = (script: string) =>
+    `Использование: npm -w apps/api run ${script} -- [--file <набор.json>] [--start-date ГГГГ-ММ-ДД]`;
+
+  const counts = () =>
+    withDb(async (db) => {
+      const rows = async (table: typeof users | typeof profiles | typeof organizations) =>
+        (await db.select({ value: count() }).from(table))[0].value;
+      const [events] = await db.select({ value: count() }).from(activities);
+      return {
+        users: await rows(users),
+        profiles: await rows(profiles),
+        organizations: await rows(organizations),
+        activities: events.value,
+      };
+    });
+
+  it('seed adds the set once: a second run adds nothing and no password is printed', async () => {
+    const before = await counts();
+    const first = await run(seed, ['--start-date', '2026-11-12']);
+    expect(first).toEqual({
+      code: 0,
+      stdout: [
+        databaseLine,
+        summary,
+        'Добавлено пользователей: 12, сообществ: 4, событий: 16',
+        `Пароли аккаунтов набора: ${accountsFile()}`,
+        'Существующие записи и чужие события не изменялись',
+      ],
+      stderr: [],
+    });
+    const after = await counts();
+    expect(after).toEqual({
+      users: before.users + 12,
+      profiles: before.profiles + 12,
+      organizations: before.organizations + 4,
+      activities: before.activities + 16,
+    });
+
+    const second = await run(seed, ['--start-date', '2026-11-12']);
+    expect(second.code).toBe(0);
+    expect(second.stdout[2]).toBe('Добавлено пользователей: 0, сообществ: 0, событий: 0');
+    expect(await counts()).toEqual(after);
+
+    const { accounts } = JSON.parse(readFileSync(accountsFile(), 'utf8')) as SeedAccountsFile;
+    expect(accounts).toHaveLength(12);
+    const printed = [first, second].flatMap((result) => [...result.stdout, ...result.stderr]);
+    for (const account of accounts) expect(printed.join('\n')).not.toContain(account.password);
+  });
+
+  it("seed:refresh moves only the dates of the set's events", async () => {
+    expect((await run(seed, ['--start-date', '2026-11-12'])).code).toBe(0);
+    // An event of a real user: refresh leaves it alone.
+    const own = await withDb(async (db) => {
+      const host = await createUser(db);
+      const [row] = await db
+        .insert(activities)
+        .values({
+          hostId: host.id,
+          title: 'Личное событие',
+          description: 'Событие, которое создал пользователь',
+          category: 'Общение',
+          location: 'Главный корпус',
+          startsAt: new Date('2026-12-01T12:00:00Z'),
+          capacity: 4,
+        })
+        .returning({ id: activities.id });
+      return row.id;
+    });
+    const state = () =>
+      withDb(async (db) => ({
+        seeded: await db
+          .select()
+          .from(activities)
+          .where(isNotNull(activities.seedKey))
+          .orderBy(asc(activities.id)),
+        others: await db
+          .select()
+          .from(activities)
+          .where(isNull(activities.seedKey))
+          .orderBy(asc(activities.id)),
+        users: await db.select().from(users).orderBy(asc(users.id)),
+        profiles: await db.select().from(profiles).orderBy(asc(profiles.id)),
+        organizations: await db.select().from(organizations).orderBy(asc(organizations.id)),
+      }));
+    const before = await state();
+    expect(before.others.map((row) => row.id)).toContain(own);
+
+    const result = await run(seedRefresh, ['--start-date', '2027-01-01']);
+    expect(result).toEqual({
+      code: 0,
+      stdout: [
+        databaseLine,
+        summary,
+        'Добавлено пользователей: 0, сообществ: 0, событий: 0',
+        'Обновлены даты событий набора: 16',
+        `Пароли аккаунтов набора: ${accountsFile()}`,
+        'Кроме дат событий набора, существующие записи не изменялись',
+      ],
+      stderr: [],
+    });
+
+    const after = await state();
+    const withoutDate = (rows: (typeof before.seeded)[number][]) =>
+      rows.map((row) => ({ ...row, startsAt: null }));
+    expect(withoutDate(after.seeded)).toEqual(withoutDate(before.seeded));
+    // From 2026-11-12 to 2027-01-01: 50 days later, every event of the set.
+    after.seeded.forEach((row, i) => {
+      expect(row.startsAt.getTime() - before.seeded[i].startsAt.getTime()).toBe(50 * 86_400_000);
+    });
+    expect({ ...after, seeded: [] }).toEqual({ ...before, seeded: [] });
+  });
+
+  it('seed:preview lists the events of the set without opening the database', async () => {
+    const result = await run(seedPreview, ['--start-date', '2026-11-12']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toEqual([]);
+    expect(result.stdout).not.toContain(databaseLine);
+    expect(result.stdout).toHaveLength(18);
+    expect(result.stdout[0]).toBe(summary);
+    expect(result.stdout[1]).toBe(
+      '2026-11-13 18:00 · бесплатно · мест: 20 · Вечер студенческих проектов',
+    );
+    expect(result.stdout.at(-1)).toBe('Предпросмотр: база не открывалась, ничего не записано');
+  });
+
+  it('fails with exit code 1 on a broken set and writes nothing', async () => {
+    const file = path.join(path.dirname(seedDir), 'broken.json');
+    writeFileSync(
+      file,
+      JSON.stringify({
+        namespace: 'unicore-broken',
+        users: [{ key: 'real', email: 'real@gmail.com', name: 'Настоящий' }],
+        organizations: [],
+        events: [],
+      }),
+    );
+    const before = await counts();
+    expect(await run(seed, ['--file', file])).toEqual({
+      code: 1,
+      stdout: [databaseLine],
+      stderr: ['Неверное имя или тестовая почта: real'],
+    });
+    expect(await counts()).toEqual(before);
+    expect(await run(seedPreview, ['--file', file])).toEqual({
+      code: 1,
+      stdout: [],
+      stderr: ['Неверное имя или тестовая почта: real'],
+    });
+    expect(existsSync(path.resolve(seedDir, 'unicore-broken.accounts.json'))).toBe(false);
+  });
+
+  it.each([
+    ['an impossible date', ['--start-date', '2026-13-01'], 'Дата должна быть в формате ГГГГ-ММ-ДД'],
+    ['an unknown option', ['--dry-run'], 'Неизвестный параметр --dry-run'],
+    ['an option without its value', ['--file'], 'Нет значения --file'],
+  ])('prints the usage on %s without opening the database: exit code 2', async (_, args, error) => {
+    expect(await run(seed, args)).toEqual({ code: 2, stdout: [], stderr: [error, usage('seed')] });
+    expect(await run(seedPreview, args)).toEqual({
+      code: 2,
+      stdout: [],
+      stderr: [error, usage('seed:preview')],
     });
   });
 });

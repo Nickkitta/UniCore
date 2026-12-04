@@ -75,6 +75,8 @@ const envObject = z.object({
   PGLITE_DIR: z.string().min(1).default('.local/pgdata'),
   // The photo files, relative to the working directory like PGLITE_DIR; created at startup.
   PHOTOS_DIR: z.string().min(1).default('.local/photos'),
+  // The passwords of seeded accounts (`npm -w apps/api run seed`), relative like PHOTOS_DIR.
+  SEED_ACCOUNTS_DIR: z.string().min(1).default('.local/unicore-seed'),
   // pino level; the e2e tests run with `silent`.
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Sign-in only after the link from the confirmation email has been opened.

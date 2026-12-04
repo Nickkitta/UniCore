@@ -34,6 +34,7 @@ describe('envSchema', () => {
       TRUST_PROXY: false,
       PGLITE_DIR: '.local/pgdata',
       PHOTOS_DIR: '.local/photos',
+      SEED_ACCOUNTS_DIR: '.local/unicore-seed',
       LOG_LEVEL: 'info',
       AUTH_REQUIRE_EMAIL_VERIFICATION: false,
       PUBLIC_BASE_URL: 'http://localhost:3000',

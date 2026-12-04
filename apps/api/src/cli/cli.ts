@@ -1,7 +1,6 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../app.module.js';
 import { DomainError } from '../common/domain-error.js';
 import type { Env } from '../config/env.js';
 import { describeDatabase } from '../db/database.js';
@@ -40,11 +39,28 @@ export interface Command<Input> {
 }
 
 /**
+ * A command that needs neither the app nor the database (seed:preview): it runs while the
+ * server holds the PGlite folder, and without a .env.
+ */
+export interface OfflineCommand<Input> {
+  offline: true;
+  usage: string;
+  parse(args: string[]): Input;
+  run(input: Input, io: CliIo): Promise<void>;
+}
+
+/** Prints an error of a command: a DomainError by its message, anything else with its stack. */
+function report(error: unknown, io: CliIo) {
+  if (error instanceof DomainError) io.err(error.message);
+  else io.err(error instanceof Error ? (error.stack ?? error.message) : String(error));
+}
+
+/**
  * Runs a command and returns the exit code: 0 done, 1 failed, 2 wrong arguments.
  * An entry file in this folder calls it: `process.exitCode = await runCommand(…)`.
  */
 export async function runCommand<Input>(
-  command: Command<Input>,
+  command: Command<Input> | OfflineCommand<Input>,
   args: string[],
   io: CliIo = processIo,
 ): Promise<number> {
@@ -58,6 +74,19 @@ export async function runCommand<Input>(
     return exitCodes.usage;
   }
 
+  if ('offline' in command) {
+    try {
+      await command.run(input, io);
+      return exitCodes.ok;
+    } catch (error) {
+      report(error, io);
+      return exitCodes.failed;
+    }
+  }
+
+  // Imported here, not at the top: ConfigModule reads and checks the environment when AppModule
+  // is imported, and offline commands need neither. A broken environment throws from here.
+  const { AppModule } = await import('../app.module.js');
   let app: INestApplicationContext;
   try {
     // Warnings and errors only: the startup lines of Nest would bury the command's output.
@@ -80,8 +109,7 @@ export async function runCommand<Input>(
     await command.run(app, input, io);
     return exitCodes.ok;
   } catch (error) {
-    if (error instanceof DomainError) io.err(error.message);
-    else io.err(error instanceof Error ? (error.stack ?? error.message) : String(error));
+    report(error, io);
     return exitCodes.failed;
   } finally {
     await app.close();

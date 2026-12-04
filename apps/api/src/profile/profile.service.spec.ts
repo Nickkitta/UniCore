@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
+import { starterGroups } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -13,19 +14,14 @@ let client: PGlite;
 let db: Db;
 let service: ProfileService;
 
-// The service on its own, without Nest: an in-memory PGlite with the migrations applied.
-// The list of groups is filled by the seeder (6.3); here the tests add the pairs they use.
+// The service on its own, without Nest: an in-memory PGlite with the migrations applied, the
+// list of groups among them (6.3).
 beforeAll(async () => {
   client = await PGlite.create();
   const pglite = drizzle({ client });
   await migrate(pglite, { migrationsFolder });
   db = pglite;
   service = new ProfileService(db);
-  await db.insert(groups).values([
-    { faculty: 'ИМИТ', groupName: 'ПИ-231' },
-    { faculty: 'ИМИТ', groupName: 'ПИ-241' },
-    { faculty: 'ИЕН', groupName: 'БИО-231' },
-  ]);
 });
 
 afterAll(async () => {
@@ -99,6 +95,16 @@ describe('ProfileService.update for a student', () => {
     expect(await profileOf(user.id)).toMatchObject({ faculty: 'ИМИТ', groupName: 'ПИ-241' });
     await service.update(user.id, { faculty: 'ИЕН', group: 'БИО-231' });
     expect(await profileOf(user.id)).toMatchObject({ faculty: 'ИЕН', groupName: 'БИО-231' });
+  });
+
+  it('accepts every pair of the list the migrations fill in', async () => {
+    const pairs = await db.select().from(groups);
+    expect(pairs).toHaveLength(starterGroups.length);
+    const user = await createUser(db);
+    for (const { faculty, groupName } of pairs) {
+      await service.update(user.id, { faculty, group: groupName });
+      expect(await profileOf(user.id)).toMatchObject({ faculty, groupName });
+    }
   });
 
   it('rejects a pair that is not in the list with UNICORE_INVALID_GROUP', async () => {

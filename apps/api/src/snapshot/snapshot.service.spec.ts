@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { ConfigService } from '@nestjs/config';
-import { snapshotSchema } from '@unicore/shared';
+import { snapshotSchema, starterGroups } from '@unicore/shared';
+import { asc } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { createUser, type TestUser } from '../../test/users.js';
@@ -90,10 +91,6 @@ beforeAll(async () => {
     profile: { bio: 'Описание постороннего', interests: ['Карьера'] },
   });
 
-  await db.insert(groups).values([
-    { faculty: 'ИМИТ', groupName: 'ПИ-231' },
-    { faculty: 'ИЕН', groupName: 'БИО-231' },
-  ]);
   [{ id: hostClub }] = await db
     .insert(organizations)
     .values({ ownerId: host.id, name: 'Клуб настольных игр', description: 'Чужой клуб' })
@@ -189,6 +186,18 @@ describe('SnapshotService.load', () => {
       location: event.location,
       photoUrls: [],
     };
+    // The list of groups the migrations fill in (6.3), sorted by institute, then group.
+    const list = await db
+      .select({ faculty: groups.faculty, group: groups.groupName })
+      .from(groups)
+      .orderBy(asc(groups.faculty), asc(groups.groupName));
+    expect(list).toHaveLength(starterGroups.length);
+    expect(list).toEqual(
+      expect.arrayContaining([
+        { faculty: 'ИЕН', group: 'БИО-231' },
+        { faculty: 'ИМИТ', group: 'ПИ-231' },
+      ]),
+    );
     expect(await service.load(viewer.id, now)).toEqual({
       version: 1,
       session: true,
@@ -207,10 +216,7 @@ describe('SnapshotService.load', () => {
         companyAbout: '',
         isAdmin: false,
       },
-      groups: [
-        { faculty: 'ИЕН', group: 'БИО-231' },
-        { faculty: 'ИМИТ', group: 'ПИ-231' },
-      ],
+      groups: list,
       organizations: [
         { id: viewerClubs.a, name: 'А-клуб', description: 'Первый' },
         { id: viewerClubs.b, name: 'Б-клуб', description: 'Второй' },

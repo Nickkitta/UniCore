@@ -9,7 +9,6 @@ import {
 import { count, eq } from 'drizzle-orm';
 import { hashPartnerCode } from '../src/admin/partner-codes.service.js';
 import {
-  groups,
   organizations,
   participants,
   partnerCodes,
@@ -29,9 +28,8 @@ describe('PostgreSQL migration and permissions', () => {
   let t: TestApp;
 
   beforeAll(async () => {
+    // The list of groups comes with the migrations, as it did in Supabase (6.3).
     t = await createTestApp();
-    // The Supabase migrations filled in the list of groups; ours leave it to the seeder.
-    await t.db.insert(groups).values({ faculty: 'ИМИТ', groupName: 'ПИ-231' });
   });
 
   afterAll(async () => {

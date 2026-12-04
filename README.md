@@ -167,8 +167,9 @@ docker compose -f apps/api/docker-compose.yml exec api npm run admin:grant -- me
 
 ## Наполнение базы
 
-Подготовлен сидер на 12 пользователей, 4 сообщества и 16 событий
-Настройка ключа, миграция и формат своего набора описаны в [инструкции](supabase/seeds/README.md)
+Подготовлен набор на 12 пользователей, 4 сообщества и 16 событий — `apps/api/seed/starter.json`
+Для нового сервера его наполняют `npm -w apps/api run seed`, `seed:preview` и `seed:refresh`: пароли аккаунтов — в `apps/api/.local/unicore-seed/`
+Для Supabase — команды ниже; настройка ключа, миграция и формат своего набора описаны в [инструкции](supabase/seeds/README.md)
 
 ```powershell
 # в корне репозитория

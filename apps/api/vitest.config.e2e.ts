@@ -22,6 +22,8 @@ export default defineConfig({
       // createTestApp() keeps files in memory; the CLI tests start AppModule as it is, and
       // its photo folder goes to the system temp folder, not into the working copy.
       PHOTOS_DIR: path.join(tmpdir(), 'unicore-api-e2e-photos'),
+      // The same for the passwords of seeded accounts.
+      SEED_ACCOUNTS_DIR: path.join(tmpdir(), 'unicore-api-e2e-seed'),
       // Keeps the output clean; logging.e2e-spec.ts reads the log through its own stream.
       LOG_LEVEL: 'silent',
     },
