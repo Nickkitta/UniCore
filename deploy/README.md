@@ -15,30 +15,48 @@
 
 ## 1. VPS (задача 8.1)
 
-Ubuntu 24.04 LTS, 2 vCPU, 2–4 ГБ памяти, публичный IPv4.
+Ubuntu 24.04 LTS, 1–2 vCPU (для тестов хватит одного), 2–4 ГБ памяти, публичный IPv4, без публичного IPv6.
+
+Войдите по SSH-ключу: `ssh root@<IP>` (Timeweb Cloud) или `ssh ubuntu@<IP>` (VK Cloud и другие образы с пользователем `ubuntu`), затем `sudo -i`. Дальше — под root:
 
 ```bash
-# под root: пользователь с sudo и вход только по ключу
+# обновления системы; обновления безопасности потом ставятся сами
+apt update && apt upgrade -y && apt install -y unattended-upgrades git
+
+# пользователь deploy с sudo (adduser спросит пароль — он нужен для sudo, не для входа)
 adduser deploy && usermod -aG sudo deploy
-mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/ && chown -R deploy:deploy /home/deploy/.ssh
-sed -i 's/^#\?PasswordAuthentication .*/PasswordAuthentication no/; s/^#\?PermitRootLogin .*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
-systemctl restart ssh
+# его ключ — строки ssh-… из ключей root и ubuntu: в облачных образах у root перед ключом
+# стоит команда «Please login as ubuntu», с ней deploy не войдёт
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+grep -h '^ssh-' /root/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys 2>/dev/null | sort -u > /home/deploy/.ssh/authorized_keys
+chown deploy:deploy /home/deploy/.ssh/authorized_keys
+chmod 600 /home/deploy/.ssh/authorized_keys
+cat /home/deploy/.ssh/authorized_keys   # ваш ключ ssh-ed25519 …; пусто — впишите строку из своего id_ed25519.pub через echo '…' >
+```
 
-# межсетевой экран: SSH, HTTP, HTTPS и HTTP/3
-ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw enable
+**Не закрывая эту сессию**, в новом окне проверьте `ssh deploy@<IP>` и `sudo -v` (пароль deploy). Только после этого запретите вход по паролю. Ubuntu читает `sshd_config.d/` первым, а облачный `50-cloud-init.conf` может разрешать пароль, поэтому настройка — в своём файле с префиксом `00-`:
 
-# swap 2 ГБ: сборка образа и Postgres на 2 ГБ памяти
+```bash
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/00-unicore.conf
+sshd -t && systemctl restart ssh
+sshd -T | grep -E '^(passwordauthentication|permitrootlogin)'   # no, prohibit-password
+
+# межсетевой экран: SSH, HTTP, HTTPS и HTTP/3 (--force: без вопроса y/n, SSH уже разрешён)
+ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw --force enable
+
+# swap 2 ГБ: сборка образа и Postgres на 1–2 ГБ памяти
 fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 echo '/swapfile none swap sw 0 0' >> /etc/fstab
 
-# обновления безопасности ставятся сами
-apt update && apt install -y unattended-upgrades git
+# Docker Engine и compose plugin из пакетов Ubuntu
+apt install -y docker.io docker-compose-v2
+usermod -aG docker deploy
+docker compose version
 ```
 
-Docker Engine с compose plugin — по [инструкции Docker для Ubuntu](https://docs.docker.com/engine/install/ubuntu/), затем `usermod -aG docker deploy`. Если `docker.com` или Docker Hub недоступны с сервера, есть два обхода:
+Если у провайдера есть свой межсетевой экран (группы безопасности в VK Cloud, firewall в Timeweb Cloud), в нём тоже должны быть открыты TCP 22, 80 и 443, при желании UDP 443.
 
-- пакеты Ubuntu `apt install docker.io docker-compose-v2`;
-- зеркало реестра в `/etc/docker/daemon.json`: `{ "registry-mirrors": ["https://mirror.gcr.io"] }` или зеркало своего хостинга, затем `systemctl restart docker`.
+Новее Docker — по [инструкции Docker для Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Если с сервера не скачиваются образы с Docker Hub, добавьте зеркало реестра в `/etc/docker/daemon.json`: `{ "registry-mirrors": ["https://mirror.gcr.io"] }` или зеркало своего хостинга, затем `systemctl restart docker`.
 
 Проверка 8.1: с телефона в мобильной сети без VPN открывается `http://<IP>` — до запуска Caddy ответа не будет, поэтому проверяйте после шага 3 или временно через `python3 -m http.server 80`.
 
@@ -48,9 +66,11 @@ Docker Engine с compose plugin — по [инструкции Docker для Ubu
 
 ## 3. Запуск (задачи 8.3, 8.4)
 
+Дальше — под `deploy`: войдите заново, `ssh deploy@<IP>`, чтобы применилась группа `docker`. Без этого `docker` ответит `permission denied` на `docker.sock`.
+
 ```bash
 sudo mkdir -p /opt/unicore && sudo chown deploy:deploy /opt/unicore
-git clone https://github.com/Nickkitta/UniCore.git /opt/unicore   # закрытый репозиторий — по deploy-ключу
+git clone -b backend https://github.com/Nickkitta/UniCore.git /opt/unicore   # ветка backend, пока она не слита в main
 cd /opt/unicore/deploy
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 24   # POSTGRES_PASSWORD
@@ -61,7 +81,7 @@ docker compose up -d --build --wait
 docker compose ps      # caddy, api, postgres и ops — Up, у api и postgres — healthy
 ```
 
-Сервер сам применяет миграции при старте. Caddy получает сертификат Let's Encrypt при первом запросе к домену; DNS к этому времени должен указывать на сервер.
+Сервер сам применяет миграции при старте. Caddy запрашивает сертификат Let's Encrypt сразу при запуске, поэтому до `up` проверьте, что `getent hosts api.<домен>` на сервере возвращает его IP. Если DNS ещё не готов, Caddy повторяет попытки с паузами (`docker compose logs caddy`), а у Let's Encrypt есть лимит неудачных проверок в час.
 
 **Проверки 8.3** — с другой машины, не с сервера:
 
