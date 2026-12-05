@@ -12,7 +12,7 @@ flowchart LR
   admin["Администратор<br/>CLI на сервере"]
   smtp["SMTP-провайдер"]
   backup[("S3 другого провайдера<br/>бэкапы restic")]
-  hc["Healthchecks.io"]
+  tracker["Tracker.ru"]
   tg["Telegram владельца"]
   subgraph vps["VPS, docker compose"]
     caddy["Caddy<br/>TLS"]
@@ -30,9 +30,9 @@ flowchart LR
   pg -. "pg_dump" .-> ops
   files -. "фото" .-> ops
   ops -. "каждую ночь" .-> backup
-  ops -. "/v1/health раз в минуту" .-> caddy
-  ops -- "ping: здоровье, бэкап, диск" --> hc
-  hc -- "оповещения" --> tg
+  tracker -. "GET /v1/health раз в 5 минут" .-> caddy
+  ops -- "heartbeat раз в 10 минут:<br/>диск и бэкап в порядке" --> tracker
+  tracker -- "оповещения" --> tg
 ```
 
 Принципы:
@@ -646,7 +646,7 @@ flowchart LR
 | `caddy`    | `caddy:2`                             | 80, 443, 443/udp | `caddy_data` (сертификаты), `caddy_config` | TLS от Let's Encrypt для `UNICORE_DOMAIN`, HTTP→HTTPS, наружу только `/v1/*`, сжатие ответов |
 | `api`      | `apps/api/Dockerfile`                 | —                | `photos` (`PHOTOS_DIR`)                    | сервер; миграции при старте; healthcheck — `/v1/health` из Dockerfile                        |
 | `postgres` | `postgres:18`                         | —                | `pgdata`                                   | база                                                                                         |
-| `ops`      | `deploy/ops/` на `postgres:18-alpine` | —                | `photos`, `restic_cache`                   | busybox `crond`: бэкап, проверки диска и здоровья; `restore`                                 |
+| `ops`      | `deploy/ops/` на `postgres:18-alpine` | —                | `photos`, `restic_cache`, `ops_state`      | busybox `crond`: бэкап и heartbeat; `restore`                                                |
 
 - **IP клиента.** Опубликован только Caddy. Caddy заменяет `X-Forwarded-For` клиента его адресом, а `api` принимает заголовок только из сети Docker (`TRUST_PROXY=uniquelocal`). Подделать IP для лимитов входа нельзя: порт `api` снаружи закрыт. У домена только запись A: по IPv6 Docker передавал бы соединение через свой прокси, и Caddy видел бы адрес Docker.
 - **Без CORS:** `CORS_ORIGINS` пустой — web-версии на сервере нет, приложению CORS не нужен.
@@ -655,14 +655,13 @@ flowchart LR
 
 Задания `ops` выполняются по времени Волгограда (`TZ=Europe/Volgograd`), их вывод — в `docker compose logs ops`:
 
-| Задание        | Когда          | Что делает                                                                                                                                                                                                          | Сообщает в      |
-| -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `backup`       | 03:30          | `pg_dump -Fc` через `restic backup --stdin-from-command` (ошибка дампа роняет снимок), каталог фото, `forget --keep-daily 14 --prune`, `restic check`; снимки с `--host unicore`, иначе `forget` не узнал бы старые | `HC_BACKUP_URL` |
-| `disk-check`   | раз в 10 минут | `df` по `/` и каталогу фото; от `DISK_ALERT_PERCENT` (80) — сбой с процентом                                                                                                                                        | `HC_DISK_URL`   |
-| `health-check` | раз в минуту   | `GET https://<домен>/v1/health` через DNS, TLS и Caddy, с двумя повторами; ошибка или 503 — сбой                                                                                                                    | `HC_HEALTH_URL` |
-| `restore`      | вручную        | дамп из снимка `db` → `pg_restore --clean --single-transaction`, фото из снимка `photos`; отказывается, если `api` отвечает                                                                                         | —               |
+| Задание     | Когда          | Что делает                                                                                                                                                                                                                                                                     | Сообщает в      |
+| ----------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `backup`    | 03:30          | `pg_dump -Fc` через `restic backup --stdin-from-command` (ошибка дампа роняет снимок), каталог фото, `forget --keep-daily 14 --prune`, `restic check`; снимки с `--host unicore`, иначе `forget` не узнал бы старые. Успех — время в `/state/last-backup-ok` (том `ops_state`) | —               |
+| `heartbeat` | раз в 10 минут | ping, только если `df` по `/` и каталогу фото меньше `DISK_ALERT_PERCENT` (80) и последний успешный бэкап не старше `BACKUP_MAX_AGE_HOURS` (26 часов); иначе — строка `heartbeat withheld: …` с причиной                                                                       | `HEARTBEAT_URL` |
+| `restore`   | вручную        | дамп из снимка `db` → `pg_restore --clean --single-transaction`, фото из снимка `photos`; отказывается, если `api` отвечает                                                                                                                                                    | —               |
 
-- **Оповещения.** Healthchecks.io пишет в Telegram, когда задание прислало `/fail` или когда ping'и не пришли вовремя: упал VPS или сам `ops`. Без адреса проверки задание выполняется, но никуда не сообщает. В ping'ах только технический текст — ошибка curl, проценты диска, итог restic, — персональных данных нет.
+- **Оповещения** шлёт Tracker.ru (российский сервис, бесплатный тариф) в Telegram и вторым каналом на почту или в MAX. Он сам раз в 5 минут запрашивает `https://<домен>/v1/health`, поэтому упавший `api`, недоступная база (503) и упавший VPS видны одинаково. Heartbeat от `ops` пропадает, если переполнен диск, бэкап упал или не запускался больше суток или остановлен сам `ops`. Без `HEARTBEAT_URL` проверка выполняется, но никуда не сообщает. Ping — пустой `GET`, персональных данных в нём нет. Healthchecks.io не подходит: с 2022 года он отклоняет ping'и с российских IP.
 - **Бэкапы** — репозиторий restic в S3 другого провайдера, зашифрован `RESTIC_PASSWORD`, который хранится и вне сервера. Восстановление: `up -d --wait postgres`, затем `run --rm --no-deps ops restore`, затем `up -d --wait`. Без `--no-deps` `run` запустил бы `api`.
 - **Обновление:** `git pull` и `docker compose up -d --build --wait`; миграции применяются при старте `api`.
 - **Скрипты и `crontab`** хранятся с LF (`.gitattributes`); Dockerfile `ops` вдобавок срезает `\r`, чтобы образ собирался и из копии на Windows.

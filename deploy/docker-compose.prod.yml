@@ -91,7 +91,6 @@ services:
     environment:
       # The time zone of the crontab: the backup runs at 03:30 in Volgograd.
       TZ: Europe/Volgograd
-      UNICORE_DOMAIN: ${UNICORE_DOMAIN}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
       RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
@@ -101,14 +100,14 @@ services:
       RESTIC_CACHE_DIR: /cache
       BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-14}
       DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-80}
-      HEALTH_URL: ${HEALTH_URL:-}
-      HC_HEALTH_URL: ${HC_HEALTH_URL:-}
-      HC_BACKUP_URL: ${HC_BACKUP_URL:-}
-      HC_DISK_URL: ${HC_DISK_URL:-}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-26}
+      HEARTBEAT_URL: ${HEARTBEAT_URL:-}
     volumes:
       # Writable for `restore`; the backup only reads it.
       - photos:/photos
       - restic_cache:/cache
+      # The time of the last successful backup, which heartbeat checks.
+      - ops_state:/state
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,3 +120,4 @@ volumes:
   caddy_data:
   caddy_config:
   restic_cache:
+  ops_state:

@@ -7,7 +7,7 @@
 | `docker-compose.prod.yml` | `caddy` (TLS, порты 80 и 443), `api`, `postgres`, `ops` (бэкап, проверки диска и здоровья) |
 | `Caddyfile`               | домен из `UNICORE_DOMAIN`, наружу только `/v1/*`                                           |
 | `.env.example`            | шаблон `deploy/.env` — настройки и секреты, которые лежат только на сервере                |
-| `ops/`                    | образ служебного контейнера: скрипты `backup`, `restore`, `disk-check`, `health-check`     |
+| `ops/`                    | образ служебного контейнера: скрипты `backup`, `restore`, `heartbeat`                      |
 
 Наружу открыт только Caddy. `api` и `postgres` доступны лишь внутри сети compose, поэтому `X-Forwarded-For` приходит к `api` только от Caddy (`TRUST_PROXY=uniquelocal`). Не добавляйте им `ports`: Docker открывает опубликованные порты в обход `ufw`.
 
@@ -129,7 +129,7 @@ docker image prune -f                           # старые образы за
 
 ## 7. Бэкапы (задача 8.6)
 
-Каждую ночь в 03:30 по Волгограду `ops` сохраняет дамп базы (`pg_dump -Fc`) и каталог фото в репозиторий restic. Он лежит в S3 у **другого** провайдера, не у того, где VPS, и зашифрован `RESTIC_PASSWORD`. Снимки старше 14 дней удаляются, после каждого бэкапа выполняется `restic check`.
+Каждую ночь в 03:30 по Волгограду `ops` сохраняет дамп базы (`pg_dump -Fc`) и каталог фото в репозиторий restic. Он лежит в S3 у **другого** провайдера, не у того, где VPS, и зашифрован `RESTIC_PASSWORD`. Снимки старше 14 дней удаляются, после каждого бэкапа выполняется `restic check`. Время последнего успешного бэкапа `ops` хранит в томе `ops_state`: по нему heartbeat понимает, что бэкап свежий (раздел 8).
 
 1. Создайте бакет и ключ доступа к нему, впишите в `deploy/.env` `RESTIC_REPOSITORY=s3:https://<адрес S3>/<бакет>/unicore`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` и, если нужен, `AWS_DEFAULT_REGION`. Выполните `docker compose up -d`.
 2. **Сохраните `RESTIC_PASSWORD` в менеджере паролей.** Без него бэкап не расшифровать, а при потере сервера пропадёт и `deploy/.env`.
@@ -155,32 +155,21 @@ docker compose up -d --build --wait
 
 ## 8. Мониторинг (задача 8.7)
 
-`ops` сообщает о себе в [Healthchecks.io](https://healthchecks.io), а тот пишет в Telegram.
+Оповещения шлёт [Tracker.ru](https://tracker.ru) — российский сервис, бесплатный тариф. Healthchecks.io не подходит: он с 2022 года отклоняет ping'и с российских IP (ответ 403 `Blocked`).
 
-1. Зарегистрируйтесь, в проекте **Integrations → Telegram** подключите бота и включите его для всех проверок.
-2. Создайте три проверки:
+- **Внешняя проверка сайта:** Tracker.ru раз в 5 минут запрашивает `https://<домен>/v1/health` со своих серверов. Упавший `api`, недоступная база (503) и упавший VPS видны одинаково.
+- **Heartbeat от `ops`:** раз в 10 минут `heartbeat` отправляет ping на `HEARTBEAT_URL`, но только если диски заполнены меньше чем на `DISK_ALERT_PERCENT` (80%) и последний успешный бэкап был не позже `BACKUP_MAX_AGE_HOURS` (26) часов назад. Если ping'и прекратились — переполнен диск, бэкап упал или не запускался, остановлен `ops` — Tracker.ru оповещает. Причина — в `docker compose logs ops` (строка `heartbeat withheld: …`).
 
-   | Проверка         | Расписание                                      | Grace | Переменная      |
-   | ---------------- | ----------------------------------------------- | ----- | --------------- |
-   | `unicore-health` | Simple, period 1 minute                         | 3 мин | `HC_HEALTH_URL` |
-   | `unicore-backup` | Cron `30 3 * * *`, time zone `Europe/Volgograd` | 1 час | `HC_BACKUP_URL` |
-   | `unicore-disk`   | Simple, period 10 minutes                       | 5 мин | `HC_DISK_URL`   |
-
-3. Ping URL каждой проверки впишите в `deploy/.env`, затем `docker compose up -d`.
-
-Как это работает:
-
-- `health-check` каждую минуту запрашивает `https://<домен>/v1/health` через DNS, TLS и Caddy. Ошибка или 503 — база недоступна — сразу отправляет сбой.
-- `disk-check` отправляет сбой, если диск заполнен на 80% или больше.
-- `backup` сообщает о начале, успехе или сбое.
-- Если перестал работать сам VPS или контейнер `ops`, ping'и прекращаются, и Healthchecks.io оповещает по истечении grace.
+1. Зарегистрируйтесь на tracker.ru и подключите уведомления: бот Telegram, а вторым каналом — почту или MAX. Telegram в России работает с перебоями, второй канал страхует.
+2. Добавьте сайт `https://<домен>/v1/health`, проверка раз в 5 минут, ожидаемый ответ 200.
+3. Добавьте heartbeat-монитор: ожидаемый интервал 10 минут, допуск 10–15 минут. Его адрес `https://hb.tracker.ru/ping/<token>` впишите в `deploy/.env` как `HEARTBEAT_URL`. Старые строки `HC_*` и `HEALTH_URL` из `.env` можно удалить.
+4. `docker compose up -d --build --wait`. Если бэкапа ещё не было, сделайте его: `docker compose exec ops backup`, иначе heartbeat молчит.
 
 Проверка 8.7:
 
-- `docker compose stop api` — оповещение в Telegram в течение пары минут, `docker compose start api` — сообщение о восстановлении; то же с `postgres`;
+- `docker compose stop api` — оповещение о сайте в течение 5 минут, `docker compose start api` — о восстановлении; то же с `postgres` (`/v1/health` отвечает 503);
+- `docker compose stop ops` — через интервал и допуск heartbeat'а приходит оповещение о пропущенном ping'е, затем `docker compose start ops`;
 - `docker inspect -f '{{.HostConfig.LogConfig.Config}}' unicore-api-1` показывает `max-size:10m`.
-
-Вывод заданий — в `docker compose logs ops`. Успешная проверка здоровья ничего не пишет.
 
 ## 9. APK (задача 8.8)
 

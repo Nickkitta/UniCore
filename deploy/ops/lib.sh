@@ -1,6 +1,10 @@
-# Shared by the ops scripts: required settings and pings to Healthchecks.io.
+# Shared by the ops scripts: required settings, the mark of the last backup and the heartbeat ping.
 # Sourced, not run: `. /usr/local/lib/unicore/lib.sh`.
 set -eu
+
+# Where backup writes the time (Unix seconds) of its last success: the ops_state volume, so the
+# mark outlives a restart of the container.
+last_backup_file=/state/last-backup-ok
 
 # need NAME...: stops with exit code 2 if a setting is empty.
 need() {
@@ -13,15 +17,13 @@ need() {
   done
 }
 
-# hc_ping URL [SUFFIX] [BODY]: tells Healthchecks.io about a run (SUFFIX /start or /fail, BODY shown
-# in the check's log). Does nothing without a URL; a failed ping is logged and never fails the job.
-# The URL is not printed: anyone who knows it can report to the check.
-hc_ping() {
+# ping_heartbeat URL: GET to the heartbeat monitor of Tracker.ru. Does nothing without a URL; a
+# failed ping is logged and never fails the job. The URL is not printed: anyone who knows it can
+# report to the monitor.
+ping_heartbeat() {
   url=$1
-  suffix=${2:-}
-  body=${3:-}
   [ -n "$url" ] || return 0
-  if ! curl -fsS -m 10 --retry 3 -o /dev/null --data-raw "$body" "$url$suffix"; then
-    echo "ops: could not reach Healthchecks.io" >&2
+  if ! curl -fsS -m 10 --retry 3 -o /dev/null "$url"; then
+    echo "ops: could not reach the heartbeat monitor" >&2
   fi
 }
