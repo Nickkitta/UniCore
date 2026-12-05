@@ -663,6 +663,15 @@ flowchart LR
 
 Сценарии `tests/database.test.ts` (проверки Supabase) повторены на HTTP под теми же именами: `test/database-scenarios.e2e-spec.ts` и `test/moderation.e2e-spec.ts`; список соответствия — в заметке к этапу 4 плана миграции. Корневой тест уходит на этапе 9 вместе с Supabase.
 
+Браузерные сценарии (`apps/mobile/tests/backend-e2e`, конфиг `playwright.backend.config.ts`) запускают web в режиме `api` против подмены `/v1` из `tests/backend-e2e/fakeApi.ts`. Подмена ведёт себя как сервер в том, что видит клиент:
+
+- маршрут без токена, кроме `/v1/auth/*`, `/v1/health` и `/v1/files/*`, получает 401;
+- тело, которое отвергает схема запроса из `@unicore/shared`, получает 422 `UNICORE_INVALID_INPUT`;
+- ошибки приходят телом `{ error: { code, message } }` со статусом из `errorStatus`;
+- снимок перед ответом проходит `snapshotSchema`.
+
+Поэтому расхождение приложения с контрактом роняет и эти тесты.
+
 PGlite — один процесс и одно соединение, поэтому блокировки в нём не конкурируют: для 4.10 нужен настоящий Postgres из `docker-compose.dev.yml`. Тест — `src/activities/activities.concurrency.spec.ts`, он идёт в обычном `vitest run` и без `TEST_DATABASE_URL` пропускается, сообщив в выводе, как его запустить. `TEST_DATABASE_URL` указывает на сервер: тест создаёт на нём временную базу `unicore_test_…`, применяет миграции и удаляет её после себя (роли нужно право создавать базы). Запуск: `docker compose -f apps/api/docker-compose.dev.yml up -d --wait`, затем `TEST_DATABASE_URL=postgres://unicore:unicore@localhost:5432/unicore npm -w apps/api test`.
 
 ## 11. Каталоги `apps/api`

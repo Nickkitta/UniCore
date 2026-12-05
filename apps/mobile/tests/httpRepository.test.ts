@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   errorMessages,
+  errorStatus,
   snapshotSchema,
   type InviteInput,
   type PhotoDraft,
@@ -171,7 +172,22 @@ describe('http repository', () => {
 
   it('answers a signed-out snapshot without calling the server when there is no session', async () => {
     const { repo, fetch } = setup(server(), { saved: null });
-    await expect(repo.load()).resolves.toEqual(signedOutSnapshot());
+    const state = await repo.load();
+    expect(state).toEqual(signedOutSnapshot());
+    // No example account in place of a real one
+    expect(state.session).toBe(false);
+    expect(state.activities).toEqual([]);
+    expect(state.profile.id).toBe('');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('fails without a server address instead of answering with local data', async () => {
+    const fetch = server({ 'POST /v1/auth/sign-in': () => json(200, tokens) });
+    const { repo } = setup(fetch, { baseUrl: '' });
+    await expect(repo.load()).rejects.toThrow('Подключение к серверу не настроено');
+    await expect(repo.signIn('ann@example.com', 'secret-1')).rejects.toThrow(
+      'Подключение к серверу не настроено',
+    );
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -236,6 +252,37 @@ describe('http repository', () => {
     await expect(repo.signIn('ann@example.com', 'secret-1', 'partner')).rejects.toThrow(
       errorMessages.UNICORE_WRONG_PORTAL,
     );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stored()).toBeNull();
+    expect(changes).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a wrong password',
+      'UNICORE_INVALID_CREDENTIALS',
+      (repo: ReturnType<typeof setup>['repo']) => repo.signIn('ann@example.com', 'wrong-1'),
+      'Неверная почта или пароль',
+    ],
+    [
+      'an email that is not confirmed',
+      'UNICORE_EMAIL_NOT_CONFIRMED',
+      (repo: ReturnType<typeof setup>['repo']) => repo.signIn('ann@example.com', 'secret-1'),
+      'Подтверди почту',
+    ],
+    [
+      'too many emails',
+      'UNICORE_RATE_LIMIT',
+      (repo: ReturnType<typeof setup>['repo']) => repo.resendConfirmation('ann@example.com'),
+      errorMessages.UNICORE_RATE_LIMIT,
+    ],
+  ] as const)('tells %s and keeps no session', async (_, code, call, message) => {
+    const fetch = server({
+      'POST /v1/auth/sign-in': () => apiError(errorStatus[code], code),
+      'POST /v1/auth/resend-verification': () => apiError(errorStatus[code], code),
+    });
+    const { repo, stored, changes } = setup(fetch, { saved: null });
+    await expect(call(repo)).rejects.toThrow(message);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(stored()).toBeNull();
     expect(changes).toEqual([]);
@@ -398,6 +445,37 @@ describe('http repository', () => {
         path: '/v1/activities/act-1/saved',
         token: 'access-1',
         body: { saved: false },
+      },
+      {
+        method: 'PUT',
+        path: '/v1/activities/act-1/membership',
+        token: 'access-1',
+        body: { joined: true },
+      },
+    ]);
+  });
+
+  it('sends the intended membership state on repeated requests, not a toggle', async () => {
+    // The server remembers the join, so a toggle would send `false` the second time
+    const state: Snapshot = { ...snapshot, joinedIds: [] };
+    const fetch = server(
+      {
+        'PUT /v1/activities/act-1/membership': ({ body }) => {
+          state.joinedIds = (body as { joined: boolean }).joined ? ['act-1'] : [];
+          return noContent();
+        },
+      },
+      state,
+    );
+    const { repo } = setup(fetch);
+    await repo.toggleJoined('act-1', true);
+    await repo.toggleJoined('act-1', true);
+    expect(sentRequests(fetch).filter(({ method }) => method === 'PUT')).toEqual([
+      {
+        method: 'PUT',
+        path: '/v1/activities/act-1/membership',
+        token: 'access-1',
+        body: { joined: true },
       },
       {
         method: 'PUT',

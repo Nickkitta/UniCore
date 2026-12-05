@@ -208,7 +208,14 @@ $env:PLAYWRIGHT_CHROME_PATH='C:\Program Files\Google\Chrome\Application\chrome.e
 npm.cmd run test:e2e
 ```
 
-Тесты поднимают локальный сервер при необходимости. Снимки сохраняются в `apps/mobile/preview/`, отчёт об ошибках — в `apps/mobile/test-results/` (оба каталога исключены из Git). Android export проверяет сборку JS/Hermes, но не создаёт APK и не проверяет устройство.
+Сценарии режима `api` — вход, регистрация, обновление токена, создание события с фото — идут против подменённых ответов сервера. Настоящий сервер и `.env.local` им не нужны:
+
+```powershell
+cd apps\mobile
+npx.cmd playwright test --config playwright.backend.config.ts
+```
+
+Тесты поднимают локальный сервер Expo при необходимости. Снимки сохраняются в `apps/mobile/preview/`, отчёт об ошибках — в `apps/mobile/test-results/` (оба каталога исключены из Git). Android export проверяет сборку JS/Hermes, но не создаёт APK и не проверяет устройство.
 
 `npm ls` (npm 11.4.1) падает с `Cannot read properties of null (reading 'edgesOut')`, если текущий каталог записан с маленькой буквой диска (`d:\…` — так открывают терминал VS Code и Git Bash). Запускай его из PowerShell, перейдя в каталог с большой буквой: `cd D:\…`.
 

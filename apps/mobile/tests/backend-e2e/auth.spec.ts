@@ -1,35 +1,37 @@
-import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { test, expect, type Page } from '@playwright/test';
+import { errorMessages, type Activity, type Snapshot, type Tokens } from '@unicore/shared';
 
-// Browser transport contract tests: no external account creation or email delivery
-test('real auth UI: confirmation, failed login, session restore and server writes', async ({
+import { sessionKey, type Session } from '../../src/services/session';
+import {
+  apiBaseUrl,
+  apiFailure,
+  noContent,
+  routeApi,
+  snapshotReply,
+  type MultipartPart,
+} from './fakeApi';
+
+const savedSession = (page: Page) =>
+  page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as Session | null,
+    sessionKey,
+  );
+
+// The web build against a fake /v1: no server, no accounts, no email
+test('real auth UI: confirmation, failed login, session restore and refresh, server writes', async ({
   page,
 }) => {
   const id = '00000000-0000-4000-8000-000000000001';
-  const user = {
-    id,
-    aud: 'authenticated',
-    role: 'authenticated',
-    email: 'tester@example.test',
-    app_metadata: {},
-    user_metadata: {},
-    created_at: new Date().toISOString(),
-  };
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const token = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600, role: 'authenticated' })}.test`;
-  const session = {
-    access_token: token,
-    refresh_token: 'test-refresh-token',
-    token_type: 'bearer',
-    expires_in: 3600,
-    user,
-  };
-  const snapshot = {
+  const email = 'tester@example.test';
+  const password = 'test-password-123';
+  const snapshot: Snapshot = {
     version: 1,
     session: true,
     profile: {
       id,
       name: 'Никита',
-      email: user.email,
+      email,
       faculty: 'ИМИТ',
       course: '4',
       group: 'ПИ-231',
@@ -37,140 +39,182 @@ test('real auth UI: confirmation, failed login, session restore and server write
       interests: [],
       theme: 'violet',
     },
-    activities: [] as Record<string, unknown>[],
+    activities: [],
     organizations: [
       { id: '00000000-0000-4000-8000-000000000002', name: 'Код и кофе', description: '' },
     ],
-    joinedIds: [] as string[],
-    savedIds: [] as string[],
+    joinedIds: [],
+    savedIds: [],
+  };
+  // The server takes the last pair it issued; a refresh rotates both tokens
+  let issued = 0;
+  let accessToken = '';
+  let refreshToken = '';
+  const issue = (): Tokens => {
+    issued++;
+    accessToken = `access-${issued}`;
+    refreshToken = `refresh-${issued}`;
+    return { accessToken, refreshToken, expiresIn: 900 };
   };
   let wrongPassword = true;
-  let created = false;
-  let photoBytes: Buffer | null = null;
-  let joinCalls = 0;
+  // The parts of each upload by photo id; null if the browser hides a multipart body
+  const photos = new Map<string, MultipartPart[] | null>();
+  let created: Activity | undefined;
   const errors: string[] = [];
-  const requests: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('https://api-maps.yandex.ru/**', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
-      body: `window.ymaps={ready:function(fn){fn()},Map:function(){this.geoObjects={add:function(){}};this.events={add:function(name,fn){window.pickTestPoint=function(){fn({get:function(){return [48.7,44.5]}})}}}},Placemark:function(){this.geometry={setCoordinates:function(){}}}}`,
+      body: `window.ymaps={ready:function(fn){fn()},Map:function(){this.controls={add:function(){}};this.geoObjects={add:function(){}};this.events={add:function(name,fn){window.pickTestPoint=function(){fn({get:function(){return [48.7,44.5]}})}}};this.getCenter=function(){return [48.7,44.5]}},Placemark:function(){this.geometry={setCoordinates:function(){}}},control:{Button:function(){this.events={add:function(){}}}},geocode:function(){return Promise.resolve({geoObjects:{get:function(){return null}}})}}`,
     }),
   );
-  await page.route('https://*.supabase.co/**', async (route) => {
-    const url = new URL(route.request().url());
-    requests.push(url.pathname);
-    if (url.pathname.startsWith('/storage/v1/object/unicore-events/')) {
-      photoBytes = route.request().postDataBuffer();
-      return route.fulfill({ json: { Key: url.pathname, Id: 'photo-id' } });
-    }
-    if (url.pathname === '/storage/v1/object/sign/unicore-events') {
-      const body = route.request().postDataJSON();
-      return route.fulfill({
-        json: body.paths.map((path: string) => ({
-          path,
-          signedURL: `/object/sign/unicore-events/${path}?token=test`,
-          error: null,
-        })),
-      });
-    }
-    if (url.pathname.startsWith('/storage/v1/object/sign/unicore-events/'))
-      return route.fulfill({ contentType: 'image/jpeg', body: photoBytes! });
-    if (url.pathname === '/rest/v1/unicore_profiles' && route.request().method() === 'PATCH') {
-      snapshot.profile.theme = route.request().postDataJSON().theme;
-      return route.fulfill({ json: { id } });
-    }
-    if (url.pathname === '/auth/v1/signup') return route.fulfill({ json: user });
-    if (url.pathname === '/auth/v1/resend')
-      return route.fulfill({
-        status: 429,
-        json: { msg: 'email rate limit exceeded' },
-      });
-    if (url.pathname === '/auth/v1/token') {
-      if (wrongPassword)
-        return route.fulfill({
-          status: 400,
-          headers: {
-            'x-supabase-api-version': '2024-01-01',
-            'access-control-expose-headers': 'x-supabase-api-version',
-          },
-          json: { code: 'invalid_credentials', msg: 'Invalid login credentials' },
-        });
-      return route.fulfill({ json: session });
-    }
-    if (url.pathname === '/auth/v1/user') return route.fulfill({ json: user });
-    if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204 });
-    if (url.pathname.endsWith('/rpc/unicore_snapshot')) return route.fulfill({ json: snapshot });
-    if (url.pathname.endsWith('/rpc/unicore_create_event')) {
-      const body = route.request().postDataJSON();
-      created = true;
-      snapshot.activities.unshift({
-        id: 'meeting',
-        kind: 'invite',
-        title: body.p_title,
-        description: body.p_description,
-        category: body.p_category,
-        startsAt: body.p_starts_at,
-        location: body.p_location,
-        capacity: body.p_capacity,
-        priceRub: body.p_price_rub,
-        coordinates:
-          body.p_latitude === null
-            ? null
-            : { latitude: body.p_latitude, longitude: body.p_longitude },
-        photoPaths: body.p_photo_paths,
-        organizationId: body.p_organization_id,
-        organizationName: snapshot.organizations.find((o) => o.id === body.p_organization_id)?.name,
-        host: 'Никита',
-        hostId: id,
-        hostInfo: 'ИМИТ · 4 курс',
-        attendees: 1,
-        tags: [],
-      });
-      return route.fulfill({ json: 'meeting' });
-    }
-    if (url.pathname.endsWith('/rpc/unicore_set_saved')) {
-      const body = route.request().postDataJSON();
-      snapshot.savedIds = body.p_saved ? [body.p_activity_id] : [];
-      return route.fulfill({ status: 204 });
-    }
-    if (url.pathname.endsWith('/rpc/unicore_set_joined')) {
-      joinCalls++;
-      const body = route.request().postDataJSON();
-      snapshot.joinedIds = body.p_joined ? [body.p_activity_id] : [];
-      return route.fulfill({ status: 204 });
-    }
-    throw new Error(`Unexpected backend request ${url.pathname}`);
-  });
+  const api = await routeApi(
+    page,
+    {
+      'POST /auth/sign-up': () => ({ status: 201, json: { verificationRequired: true } }),
+      'POST /auth/resend-verification': () => apiFailure('UNICORE_RATE_LIMIT'),
+      'POST /auth/sign-in': ({ body }) => {
+        const sent = body as { email: string; password: string };
+        if (wrongPassword || sent.email !== email || sent.password !== password)
+          return apiFailure('UNICORE_INVALID_CREDENTIALS');
+        return { json: issue() };
+      },
+      // A refresh token works once: a replay is refused, as on the server
+      'POST /auth/refresh': ({ body }) =>
+        (body as { refreshToken: string }).refreshToken === refreshToken
+          ? { json: issue() }
+          : apiFailure('UNICORE_AUTH_REQUIRED'),
+      'POST /auth/sign-out': () => noContent(),
+      'GET /snapshot': () => snapshotReply(snapshot),
+      'POST /photos': ({ body }) => {
+        const photoId = randomUUID();
+        photos.set(photoId, body as MultipartPart[] | null);
+        return { status: 201, json: { id: photoId } };
+      },
+      'POST /activities': ({ body }) => {
+        const input = body as {
+          title: string;
+          description: string;
+          category: Activity['category'];
+          startsAt: string;
+          location: string;
+          capacity: number;
+          priceRub: number;
+          coordinates: Activity['coordinates'];
+          tags: string[];
+          organizationId: string | null;
+          photoIds: string[];
+        };
+        created = {
+          id: randomUUID(),
+          kind: 'invite',
+          title: input.title,
+          description: input.description,
+          category: input.category,
+          startsAt: input.startsAt,
+          location: input.location,
+          capacity: input.capacity,
+          priceRub: input.priceRub,
+          coordinates: input.coordinates,
+          tags: input.tags,
+          photoUrls: input.photoIds.map(
+            (photoId) => `${apiBaseUrl}/v1/files/${photoId}?exp=4102444800&sig=test`,
+          ),
+          organizationId: input.organizationId,
+          organizationName: snapshot.organizations!.find(
+            (organization) => organization.id === input.organizationId,
+          )?.name,
+          host: 'Никита',
+          hostId: id,
+          hostInfo: 'ИМИТ · 4 курс',
+          attendees: 1,
+        };
+        snapshot.activities.unshift(created);
+        return { status: 201, json: { id: created.id } };
+      },
+      'GET /files/:id': ({ params, query }) => {
+        const parts = photos.get(params.id);
+        if (!parts || !query.get('sig')) return apiFailure('UNICORE_NOT_FOUND');
+        return { contentType: 'image/jpeg', body: parts[0].bytes };
+      },
+      'PUT /activities/:id/membership': ({ params, body }) => {
+        const joined = (body as { joined: boolean }).joined;
+        snapshot.joinedIds = joined ? [params.id] : [];
+        return noContent();
+      },
+      'PATCH /profile': ({ body }) => {
+        Object.assign(snapshot.profile, body);
+        return noContent();
+      },
+    },
+    { acceptsToken: (token) => token === accessToken },
+  );
+  const sent = (method: string, path: string) =>
+    api.requests.filter((request) => request.method === method && request.path === path);
+
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Попробовать без заполнения' })).toHaveCount(0);
+  // Signed out: the app asks the server for nothing
+  expect(api.requests).toEqual([]);
+
   await page.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
   await page.getByLabel('Имя', { exact: true }).fill('Никита');
-  await page.getByLabel('Почта', { exact: true }).fill(user.email);
-  await page.getByLabel('Пароль', { exact: true }).fill('test-password-123');
+  await page.getByLabel('Почта', { exact: true }).fill(email);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Подтверди почту' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'События', exact: true })).toHaveCount(0);
+  expect(sent('POST', '/auth/sign-up')).toEqual([
+    expect.objectContaining({ token: null, body: { email, password, name: 'Никита' } }),
+  ]);
   await page.getByRole('button', { name: 'Отправить письмо ещё раз' }).click();
-  await expect(page.getByRole('alert')).toHaveText(
-    'Лимит отправки писем исчерпан — попробуй позже',
-  );
+  await expect(page.getByRole('alert')).toHaveText(errorMessages.UNICORE_RATE_LIMIT);
+  expect(sent('POST', '/auth/resend-verification')).toEqual([
+    expect.objectContaining({ token: null, body: { email } }),
+  ]);
+
   await page.getByRole('button', { name: 'Перейти ко входу' }).click();
-  await page.getByLabel('Пароль', { exact: true }).fill('test-password-123');
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await expect(page.getByText('Неверная почта или пароль').first())
-    .toBeVisible()
-    .catch(async (error) => {
-      console.log({ requests, errors, body: await page.locator('body').innerText() });
-      throw error;
-    });
+  await expect(page.getByText('Неверная почта или пароль').first()).toBeVisible();
   await page.getByRole('alert').click();
   await expect(page.getByText('Неверная почта или пароль', { exact: true })).toBeVisible();
+  expect(await savedSession(page)).toBeNull();
   wrongPassword = false;
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(page.getByRole('heading', { name: /^События$/ })).toBeVisible();
+  expect(sent('POST', '/auth/sign-in').at(-1)).toMatchObject({
+    token: null,
+    body: { email, password, portal: 'student' },
+  });
+  expect(await savedSession(page)).toMatchObject({
+    accessToken: 'access-1',
+    refreshToken: 'refresh-1',
+  });
+
+  // The session survives a reload
   await page.reload();
   await expect(page.getByRole('heading', { name: /^События$/ })).toBeVisible();
+  expect(sent('POST', '/auth/refresh')).toEqual([]);
+
+  // The access token expires on the server: one refresh, then the snapshot again
+  accessToken = '';
+  const before = api.requests.length;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /^События$/ })).toBeVisible();
+  await expect
+    .poll(() => savedSession(page))
+    .toMatchObject({
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+    });
+  const afterExpiry = api.requests.slice(before);
+  expect(afterExpiry.filter(({ path }) => path === '/auth/refresh')).toEqual([
+    expect.objectContaining({ token: null, body: { refreshToken: 'refresh-1' } }),
+  ]);
+  expect(afterExpiry.find(({ path }) => path === '/snapshot')?.token).toBe('access-1');
+  expect(sent('GET', '/snapshot').at(-1)?.token).toBe('access-2');
+
   await page.getByRole('tab', { name: 'События', exact: true }).click();
   await page.getByRole('button', { name: 'Создать событие', exact: true }).first().click();
   await page.getByLabel('Название', { exact: true }).fill('Наш первый общий инвайт');
@@ -199,34 +243,60 @@ test('real auth UI: confirmation, failed login, session restore and server write
     .find((f) => f !== page.mainFrame())!
     .evaluate(() => (window as unknown as { pickTestPoint: () => void }).pickTestPoint());
   await expect(page.getByText('48.70000, 44.50000')).toBeVisible();
+  await page.getByRole('button', { name: 'Сохранить точку', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Изменить точку на карте' })).toBeVisible();
   await page.getByRole('button', { name: 'Опубликовать событие', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Открыть: Наш первый общий инвайт', exact: true }),
   ).toBeVisible();
-  expect(created).toBe(true);
-  expect((photoBytes as Buffer | null)?.length).toBeGreaterThan(0);
-  expect(snapshot.activities[0]).toMatchObject({
+
+  // Photos first, one by one, then the event with their ids in that order
+  const uploads = sent('POST', '/photos');
+  expect(uploads).toHaveLength(2);
+  for (const upload of uploads) expect(upload.token).toBe('access-2');
+  // One JPEG in the field `file`: the web build sends what expo-image-manipulator made
+  for (const parts of photos.values()) {
+    expect(parts?.map(({ name, contentType }) => ({ name, contentType }))).toEqual([
+      { name: 'file', contentType: 'image/jpeg' },
+    ]);
+    expect([...parts![0].bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  }
+  const [createRequest] = sent('POST', '/activities');
+  expect(api.requests.indexOf(createRequest)).toBeGreaterThan(api.requests.indexOf(uploads[1]));
+  expect(createRequest.body).toMatchObject({
+    title: 'Наш первый общий инвайт',
     priceRub: 500,
-    organizationId: snapshot.organizations[0].id,
-    organizationName: 'Код и кофе',
+    organizationId: snapshot.organizations![0].id,
     coordinates: { latitude: 48.7, longitude: 44.5 },
+    photoIds: [...photos.keys()],
   });
+  expect(created).toMatchObject({ organizationName: 'Код и кофе' });
   await expect(page.getByRole('img', { name: 'Фото события 1' })).toBeVisible();
+  await expect
+    .poll(() => api.requests.filter(({ path }) => path.startsWith('/files/')).length)
+    .toBeGreaterThan(0);
   await page.screenshot({ path: 'preview/posts-dark.png' });
+
   // View the same paid event as an attendee, verify consent precedes the write
-  snapshot.activities[0].hostId = 'another-user';
+  created!.hostId = 'another-user';
+  const membership = `/activities/${created!.id}/membership`;
   await page.reload();
   await page.getByRole('button', { name: 'Открыть: Наш первый общий инвайт' }).click();
-  await expect(page.getByText('Код и кофе', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(
+    page.getByText('Код и кофе', { exact: true }).filter({ visible: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Участвовать · 500 ₽' }).click();
-  expect(joinCalls).toBe(0);
+  expect(sent('PUT', membership)).toEqual([]);
   await expect(page.getByText('Запись не является оплатой', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
-  expect(joinCalls).toBe(0);
+  expect(sent('PUT', membership)).toEqual([]);
   await page.getByRole('button', { name: 'Участвовать · 500 ₽' }).click();
   await page.getByRole('button', { name: 'Записаться за 500 ₽' }).click();
   await expect(page.getByRole('button', { name: 'Отменить участие' })).toBeVisible();
-  expect(joinCalls).toBe(1);
+  expect(sent('PUT', membership)).toEqual([
+    expect.objectContaining({ token: 'access-2', body: { joined: true } }),
+  ]);
+
   await page.getByRole('button', { name: 'Назад', exact: true }).click();
   await page.getByRole('tab', { name: 'Профиль', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Профиль', exact: true })).toBeVisible();
@@ -235,6 +305,9 @@ test('real auth UI: confirmation, failed login, session restore and server write
     'aria-checked',
     'true',
   );
+  expect(sent('PATCH', '/profile')).toEqual([
+    expect.objectContaining({ token: 'access-2', body: { theme: 'light' } }),
+  ]);
   await page.reload();
   await expect(page.getByRole('radio', { name: 'Тема: Светлая' })).toHaveAttribute(
     'aria-checked',
@@ -242,9 +315,15 @@ test('real auth UI: confirmation, failed login, session restore and server write
   );
   await page.screenshot({ path: 'preview/profile-light.png' });
   await expect(page.getByRole('button', { name: 'Сбросить демоданные' })).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Выйти из профиля', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  await expect
+    .poll(() => sent('POST', '/auth/sign-out'))
+    .toEqual([expect.objectContaining({ token: null, body: { refreshToken: 'refresh-2' } })]);
+  expect(await savedSession(page)).toBeNull();
   await page.goto('/create');
   await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  expect(api.unexpected).toEqual([]);
   expect(errors).toEqual([]);
 });
