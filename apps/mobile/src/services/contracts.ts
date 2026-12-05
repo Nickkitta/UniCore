@@ -17,6 +17,11 @@ export interface CampusRepository {
   issuePartnerCode(): Promise<string>;
   resendConfirmation(email: string): Promise<void>;
   subscribe?(listener: () => void): () => void;
+  /**
+   * The app came to the foreground (true) or went to the background (false). A remote adapter
+   * keeps its session fresh here, so the reload after a long pause doesn't start with a 401.
+   */
+  setForeground?(foreground: boolean): Promise<void>;
   signOut(): Promise<Snapshot>;
   updateProfile(profile: Profile): Promise<Snapshot>;
   setTheme(theme: ThemeId): Promise<Snapshot>;

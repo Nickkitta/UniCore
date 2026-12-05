@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Snapshot } from '@unicore/shared';
 import { campusRepository, isMockMode } from '../services';
-import { supabase } from '../services/supabaseClient';
 import { checkConnection } from '../services/connection';
 import { useTheme, Palette } from '../theme';
 
@@ -56,17 +55,25 @@ export function CampusProvider({ children }: React.PropsWithChildren) {
   useEffect(() => {
     request.current++;
     alive.current = true;
-    const initialLoad = setTimeout(() => void reload(), 0);
-    const unsubscribe = campusRepository.subscribe?.(() => void reload(true));
+    // The repository keeps its session fresh; a failure there shows up in the load that follows
+    const setForeground = (active: boolean) =>
+      (campusRepository.setForeground?.(active) ?? Promise.resolve()).catch(() => {});
     let foreground = AppState.currentState !== 'background';
-    if (!isMockMode && foreground) supabase?.auth.startAutoRefresh();
+    const initialLoad = setTimeout(() => {
+      void (foreground ? setForeground(true) : Promise.resolve()).then(() => {
+        if (alive.current) void reload();
+      });
+    }, 0);
+    const unsubscribe = campusRepository.subscribe?.(() => void reload(true));
     const appState = AppState.addEventListener('change', (next) => {
       foreground = next === 'active';
       if (!isMockMode) {
         if (foreground) {
-          supabase?.auth.startAutoRefresh();
-          void reload(true);
-        } else supabase?.auth.stopAutoRefresh();
+          // Renewed first, so the snapshot after a long pause goes with a valid token
+          void setForeground(true).then(() => {
+            if (alive.current) void reload(true);
+          });
+        } else void setForeground(false);
       }
     });
     const timer = !isMockMode
@@ -80,7 +87,7 @@ export function CampusProvider({ children }: React.PropsWithChildren) {
       unsubscribe?.();
       appState.remove();
       clearInterval(timer);
-      if (!isMockMode) supabase?.auth.stopAutoRefresh();
+      void setForeground(false);
     };
   }, [reload]);
   useEffect(() => {

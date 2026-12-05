@@ -30,10 +30,14 @@ import { signedOutSnapshot } from './snapshot';
 /** A photo of up to 5 MiB on a mobile network takes longer than an ordinary request. */
 export const photoUploadTimeoutMs = 60_000;
 
+/** Back in the foreground, an access token that expires sooner than this is renewed first. */
+export const sessionRenewalMarginMs = 30_000;
+
 export type HttpRepositoryOptions = {
   client: ApiClient;
   /** The photo as a Blob for the upload: photoFile.ts on a phone, photoFile.web.ts on web. */
   photoFile: (photo: PhotoDraft) => Blob | Promise<Blob>;
+  now?: () => number;
 };
 
 const activityPath = (id: string) => `/activities/${encodeURIComponent(id)}`;
@@ -46,6 +50,7 @@ const isCourse = (course: string): course is (typeof courses)[number] => /^[1-6]
 export function createHttpRepository({
   client,
   photoFile,
+  now = Date.now,
 }: HttpRepositoryOptions): CampusRepository {
   async function load(): Promise<Snapshot> {
     if (!(await client.session())) return signedOutSnapshot();
@@ -105,6 +110,14 @@ export function createHttpRepository({
     },
     subscribe(listener) {
       return client.onSessionChange(() => listener());
+    },
+    async setForeground(foreground) {
+      if (!foreground) return;
+      const session = await client.session();
+      if (!session || session.expiresAt - now() > sessionRenewalMarginMs) return;
+      // Shared with any request that gets a 401 meanwhile. A refused refresh signs out through
+      // onSessionChange; no connection keeps the session, and the next 401 renews it.
+      await client.refresh().catch(() => {});
     },
     async updateProfile(profile) {
       let patch: ProfilePatch;

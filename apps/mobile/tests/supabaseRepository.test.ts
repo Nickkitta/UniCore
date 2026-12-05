@@ -85,4 +85,17 @@ describe('remote repository', () => {
     await expect(repo.load()).rejects.toThrow('ответ сервера');
     await expect(createSupabaseRepository(null).load()).rejects.toThrow('не настроено');
   });
+  it('refreshes the session on a timer only in the foreground', async () => {
+    const auth = {
+      startAutoRefresh: vi.fn(async () => {}),
+      stopAutoRefresh: vi.fn(async () => {}),
+    };
+    const repo = createSupabaseRepository({ auth } as unknown as SupabaseClient);
+    await repo.setForeground!(true);
+    expect(auth.startAutoRefresh).toHaveBeenCalledTimes(1);
+    expect(auth.stopAutoRefresh).not.toHaveBeenCalled();
+    await repo.setForeground!(false);
+    expect(auth.stopAutoRefresh).toHaveBeenCalledTimes(1);
+    await expect(createSupabaseRepository(null).setForeground!(true)).resolves.toBeUndefined();
+  });
 });

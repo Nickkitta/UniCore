@@ -178,6 +178,12 @@ export function createSupabaseRepository(client: SupabaseClient | null): CampusR
         data.subscription.unsubscribe();
       };
     },
+    async setForeground(foreground) {
+      if (!client) return;
+      // In React Native supabase-js refreshes the session on a timer only while it is started
+      if (foreground) await client.auth.startAutoRefresh();
+      else await client.auth.stopAutoRefresh();
+    },
     async updateProfile(profile) {
       const user = await requireUser();
       if (profile.accountKind === 'partner') {

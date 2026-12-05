@@ -10,7 +10,7 @@ import {
 } from '@unicore/shared';
 
 import { createSeed } from '../src/data/seed';
-import { createHttpRepository } from '../src/services/httpRepository';
+import { createHttpRepository, sessionRenewalMarginMs } from '../src/services/httpRepository';
 import { signedOutSnapshot } from '../src/services/snapshot';
 import {
   apiError,
@@ -50,7 +50,12 @@ function setup(fetch: FakeFetch = server(), options: Parameters<typeof createTes
   const photoFile = vi.fn(
     (photo: PhotoDraft) => new Blob([`jpeg ${photo.uri}`], { type: 'image/jpeg' }),
   );
-  const repo = createHttpRepository({ client: test.client, photoFile });
+  // The same clock as the client of createTestClient
+  const repo = createHttpRepository({
+    client: test.client,
+    photoFile,
+    now: options.now ?? (() => 1_000),
+  });
   const notified = vi.fn();
   repo.subscribe?.(notified);
   return { ...test, fetch, photoFile, repo, notified };
@@ -575,5 +580,95 @@ describe('http repository', () => {
     unsubscribe();
     await repo.signOut();
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('http repository back in the foreground', () => {
+  // createTestClient's clock stands at 1 000 ms; signedIn expired at 1 ms
+  const expiringIn = (ms: number) => ({ ...signedIn, expiresAt: 1_000 + ms });
+  const refreshRequest = {
+    method: 'POST',
+    path: '/v1/auth/refresh',
+    token: null,
+    body: { refreshToken: 'refresh-1' },
+  };
+  /** The server takes only the token it issued last, like after a long pause. */
+  const strictServer = () =>
+    server({
+      'POST /v1/auth/refresh': () => json(200, tokens),
+      'GET /v1/snapshot': (sent) =>
+        sent.token === 'access-2' ? json(200, snapshot) : apiError(401, 'UNICORE_AUTH_REQUIRED'),
+    });
+
+  it('renews an expired session before anything else', async () => {
+    const { repo, fetch, stored, changes } = setup(strictServer());
+    await expect(repo.setForeground!(true)).resolves.toBeUndefined();
+    expect(sentRequests(fetch)).toEqual([refreshRequest]);
+    expect(stored()).toEqual({
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+      expiresAt: 901_000,
+    });
+    expect(changes).toEqual([]);
+  });
+
+  it('renews a session that expires within the margin', async () => {
+    const { repo, fetch } = setup(strictServer(), {
+      saved: expiringIn(sessionRenewalMarginMs - 10_000),
+    });
+    await repo.setForeground!(true);
+    expect(sentRequests(fetch)).toEqual([refreshRequest]);
+  });
+
+  it('leaves a fresh session alone', async () => {
+    const { repo, fetch } = setup(strictServer(), { saved: expiringIn(10 * 60_000) });
+    await repo.setForeground!(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('calls nobody without a session or when going to the background', async () => {
+    const signedOut = setup(strictServer(), { saved: null });
+    await signedOut.repo.setForeground!(true);
+    expect(signedOut.fetch).not.toHaveBeenCalled();
+    const background = setup(strictServer());
+    await background.repo.setForeground!(false);
+    expect(background.fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when there is no connection', async () => {
+    const fetch = server({
+      'POST /v1/auth/refresh': () => {
+        throw new TypeError('Network request failed');
+      },
+    });
+    const { repo, stored, changes } = setup(fetch);
+    await expect(repo.setForeground!(true)).resolves.toBeUndefined();
+    expect(stored()).toEqual(signedIn);
+    expect(changes).toEqual([]);
+  });
+
+  it('signs out and notifies when the server refuses the session', async () => {
+    const fetch = server({ 'POST /v1/auth/refresh': () => apiError(401, 'UNICORE_AUTH_REQUIRED') });
+    const { repo, stored, changes, notified } = setup(fetch);
+    await expect(repo.setForeground!(true)).resolves.toBeUndefined();
+    expect(stored()).toBeNull();
+    expect(changes).toEqual(['expired']);
+    expect(notified).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the load that follows go with the new token, without a 401', async () => {
+    const { repo, fetch } = setup(strictServer());
+    await repo.setForeground!(true);
+    await expect(repo.load()).resolves.toEqual(snapshot);
+    expect(sentRequests(fetch)).toEqual([refreshRequest, snapshotRequest('access-2')]);
+  });
+
+  it('shares one refresh with a load that runs at the same time', async () => {
+    const { repo, fetch } = setup(strictServer());
+    const [, state] = await Promise.all([repo.setForeground!(true), repo.load()]);
+    expect(state).toEqual(snapshot);
+    const sent = sentRequests(fetch);
+    expect(sent.filter((request) => request.path === '/v1/auth/refresh')).toHaveLength(1);
+    expect(sent.at(-1)).toEqual(snapshotRequest('access-2'));
   });
 });
