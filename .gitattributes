@@ -1,0 +1,3 @@
+# The ops scripts and their crontab run in Linux containers: LF even with core.autocrlf on Windows.
+*.sh text eol=lf
+deploy/ops/crontab text eol=lf

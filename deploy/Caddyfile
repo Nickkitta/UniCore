@@ -1,0 +1,17 @@
+# Caddy in front of the api (task 8.3): a Let's Encrypt certificate for UNICORE_DOMAIN, HTTP
+# redirected to HTTPS. Caddy replaces any X-Forwarded-For of the client with the client's address,
+# and the api trusts it from the Docker network only (TRUST_PROXY=uniquelocal).
+# No access log: photo links carry their signature in the query.
+{$UNICORE_DOMAIN} {
+	# The snapshot is JSON, so a phone downloads less; photos are JPEG and are sent as they are.
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy api:3000
+	}
+
+	# Only the API is served.
+	handle {
+		respond 404
+	}
+}

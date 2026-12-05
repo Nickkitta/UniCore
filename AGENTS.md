@@ -104,6 +104,13 @@ docker compose -f apps/api/docker-compose.yml up -d --build --wait
 
 `apps/api/Dockerfile` builds from the repository root and keeps `@unicore/shared` a symlink to `packages/shared` (Node won't strip types inside `node_modules`). A new workspace needs its `package.json` copied in the Dockerfile's `base` stage and allowed in the root `.dockerignore`, or `npm ci` finds the lock file out of sync.
 
+## Production server (`deploy/`)
+
+`deploy/docker-compose.prod.yml` runs the production VPS: `caddy` (TLS, the only published service), `api`, `postgres` and `ops` (busybox crond with the nightly restic backup, the disk and health checks reporting to Healthchecks.io, and `restore`; scripts in `deploy/ops/`). The steps are in `deploy/README.md`; the design is "Боевое окружение" in `docs/backend-architecture.md`.
+
+- Settings and secrets live in `deploy/.env` on the server only; a new variable goes to `deploy/.env.example` and the compose file. Never publish ports of `api` or `postgres`: the api trusts `X-Forwarded-For` from the Docker network (`TRUST_PROXY=uniquelocal`).
+- Shell scripts and the crontab must stay LF (`.gitattributes`). Check a change of the stack in a separate compose project (`-p`, `UNICORE_DOMAIN=localhost`, own `HTTP_PORT`/`HTTPS_PORT`, a local `RESTIC_REPOSITORY`) and remove it afterwards.
+
 ## Backend migration (in progress)
 
 The project is moving from Supabase to its own TypeScript server in a monorepo (`apps/mobile`, `apps/api`, `packages/shared`). Stages, tasks, progress and the verification step for each task live in `docs/backend-migration.md`; the target server architecture (NestJS modules, database schema, auth flows, diagrams) lives in `docs/backend-architecture.md`. Read both before touching backend or data-layer code, and update the architecture doc when a design decision changes. Tick a task only after its verification passes, then update the stage counter in the progress table and add a journal entry.

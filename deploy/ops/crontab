@@ -1,0 +1,6 @@
+# Jobs of the ops container, in its time zone (TZ, Europe/Volgograd). Output goes to the
+# container's log: docker compose logs ops.
+# min  hour  day  month  weekday  command
+30     3     *    *      *        /usr/local/bin/backup >/proc/1/fd/1 2>/proc/1/fd/2
+*/10   *     *    *      *        /usr/local/bin/disk-check >/proc/1/fd/1 2>/proc/1/fd/2
+*      *     *    *      *        /usr/local/bin/health-check >/proc/1/fd/1 2>/proc/1/fd/2

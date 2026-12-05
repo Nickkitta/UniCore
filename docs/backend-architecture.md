@@ -11,12 +11,15 @@ flowchart LR
   user["Студент или партнёр<br/>приложение UniCore<br/>Android, web"]
   admin["Администратор<br/>CLI на сервере"]
   smtp["SMTP-провайдер"]
-  backup[("Внешнее хранилище<br/>бэкапов")]
+  backup[("S3 другого провайдера<br/>бэкапы restic")]
+  hc["Healthchecks.io"]
+  tg["Telegram владельца"]
   subgraph vps["VPS, docker compose"]
     caddy["Caddy<br/>TLS"]
     api["apps/api<br/>NestJS 12"]
     pg[("PostgreSQL")]
     files[("Каталог фото<br/>PHOTOS_DIR")]
+    ops["ops<br/>задания по расписанию"]
   end
   user -- "HTTPS /v1/*" --> caddy
   caddy --> api
@@ -24,8 +27,12 @@ flowchart LR
   api --> pg
   api --> files
   api -- "письма подтверждения" --> smtp
-  pg -. "pg_dump каждую ночь" .-> backup
-  files -. "архив каждую ночь" .-> backup
+  pg -. "pg_dump" .-> ops
+  files -. "фото" .-> ops
+  ops -. "каждую ночь" .-> backup
+  ops -. "/v1/health раз в минуту" .-> caddy
+  ops -- "ping: здоровье, бэкап, диск" --> hc
+  hc -- "оповещения" --> tg
 ```
 
 Принципы:
@@ -624,15 +631,45 @@ flowchart LR
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
 | `MAIL_TRANSPORT`                  | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
 | `SMTP_URL`, `MAIL_FROM`           | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
-| `CORS_ORIGINS`                    | `http://localhost:8081` | откуда разрешены запросы из браузера (Expo web, Playwright)                                                                                                                                         |
+| `CORS_ORIGINS`                    | `http://localhost:8081` | откуда разрешены запросы из браузера (Expo web, Playwright), через запятую; пустая — ниоткуда, так на боевом сервере                                                                                |
 | `TRUST_PROXY`                     | `false`                 | за Caddy — адрес прокси для Express `trust proxy` (`uniquelocal`, подсеть), чтобы лимиты считались по IP клиента; `true` отклоняется                                                                |
 | `LOG_LEVEL`                       | `info`                  | уровень pino                                                                                                                                                                                        |
 
 Шаблон — `apps/api/.env.example`; настоящие значения лежат только на сервере.
 
+### Боевое окружение
+
+Один VPS в России с docker compose: [deploy/docker-compose.prod.yml](../deploy/docker-compose.prod.yml). Пошаговая инструкция — [deploy/README.md](../deploy/README.md). Настройки и секреты лежат в `deploy/.env` только на сервере, шаблон — `deploy/.env.example`; переменные сервера из таблицы выше compose задаёт сам или берёт из этого файла.
+
+| Сервис     | Образ                                 | Наружу           | Тома                                       | Назначение                                                                                   |
+| ---------- | ------------------------------------- | ---------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `caddy`    | `caddy:2`                             | 80, 443, 443/udp | `caddy_data` (сертификаты), `caddy_config` | TLS от Let's Encrypt для `UNICORE_DOMAIN`, HTTP→HTTPS, наружу только `/v1/*`, сжатие ответов |
+| `api`      | `apps/api/Dockerfile`                 | —                | `photos` (`PHOTOS_DIR`)                    | сервер; миграции при старте; healthcheck — `/v1/health` из Dockerfile                        |
+| `postgres` | `postgres:18`                         | —                | `pgdata`                                   | база                                                                                         |
+| `ops`      | `deploy/ops/` на `postgres:18-alpine` | —                | `photos`, `restic_cache`                   | busybox `crond`: бэкап, проверки диска и здоровья; `restore`                                 |
+
+- **IP клиента.** Опубликован только Caddy. Caddy заменяет `X-Forwarded-For` клиента его адресом, а `api` принимает заголовок только из сети Docker (`TRUST_PROXY=uniquelocal`). Подделать IP для лимитов входа нельзя: порт `api` снаружи закрыт. У домена только запись A: по IPv6 Docker передавал бы соединение через свой прокси, и Caddy видел бы адрес Docker.
+- **Без CORS:** `CORS_ORIGINS` пустой — web-версии на сервере нет, приложению CORS не нужен.
+- **Логи:** у всех контейнеров `json-file` с `max-size: 10m` и `max-file: 5`; у всех `restart: unless-stopped`, поэтому после перезагрузки VPS сервисы поднимаются сами.
+- **Почта:** до настройки SMTP — `MAIL_TRANSPORT=console` и вход без подтверждения почты, после — `smtp` и `AUTH_REQUIRE_EMAIL_VERIFICATION=true` (задача 8.5 плана).
+
+Задания `ops` выполняются по времени Волгограда (`TZ=Europe/Volgograd`), их вывод — в `docker compose logs ops`:
+
+| Задание        | Когда          | Что делает                                                                                                                                                                                                          | Сообщает в      |
+| -------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `backup`       | 03:30          | `pg_dump -Fc` через `restic backup --stdin-from-command` (ошибка дампа роняет снимок), каталог фото, `forget --keep-daily 14 --prune`, `restic check`; снимки с `--host unicore`, иначе `forget` не узнал бы старые | `HC_BACKUP_URL` |
+| `disk-check`   | раз в 10 минут | `df` по `/` и каталогу фото; от `DISK_ALERT_PERCENT` (80) — сбой с процентом                                                                                                                                        | `HC_DISK_URL`   |
+| `health-check` | раз в минуту   | `GET https://<домен>/v1/health` через DNS, TLS и Caddy, с двумя повторами; ошибка или 503 — сбой                                                                                                                    | `HC_HEALTH_URL` |
+| `restore`      | вручную        | дамп из снимка `db` → `pg_restore --clean --single-transaction`, фото из снимка `photos`; отказывается, если `api` отвечает                                                                                         | —               |
+
+- **Оповещения.** Healthchecks.io пишет в Telegram, когда задание прислало `/fail` или когда ping'и не пришли вовремя: упал VPS или сам `ops`. Без адреса проверки задание выполняется, но никуда не сообщает. В ping'ах только технический текст — ошибка curl, проценты диска, итог restic, — персональных данных нет.
+- **Бэкапы** — репозиторий restic в S3 другого провайдера, зашифрован `RESTIC_PASSWORD`, который хранится и вне сервера. Восстановление: `up -d --wait postgres`, затем `run --rm --no-deps ops restore`, затем `up -d --wait`. Без `--no-deps` `run` запустил бы `api`.
+- **Обновление:** `git pull` и `docker compose up -d --build --wait`; миграции применяются при старте `api`.
+- **Скрипты и `crontab`** хранятся с LF (`.gitattributes`); Dockerfile `ops` вдобавок срезает `\r`, чтобы образ собирался и из копии на Windows.
+
 ## 9. Логи и безопасность
 
-- **Логи** — JSON-строки от pino (`nestjs-pino`, параметры — `src/common/logger.params.ts`), в том числе служебные сообщения Nest. На каждый запрос под `/v1` — одна строка с UUID запроса; тот же UUID уходит клиенту в заголовке `X-Request-Id`. Уровень строки — по ответу: 2xx/3xx — `info`, 4xx — `warn`, 5xx — `error`; у ошибки в строке есть `errorCode`, а у 500 ещё и `err` со стеком (фильтр кладёт исключение в `res.err`, отдельной строки нет). Тела запросов не пишутся. Маскируются заголовки `authorization` и `cookie`, параметры `sig` и `token` в адресе и в `req.query` (`token` — одноразовая ссылка подтверждения почты), поля `password`, `refreshToken`, `token` на верхнем и втором уровне записанного объекта. Уровень — `LOG_LEVEL`; e2e-тесты идут с `silent`. В `start:dev` вывод читаемый через `pino-pretty`, `start` и прод пишут JSON.
+- **Логи** — JSON-строки от pino (`nestjs-pino`, параметры — `src/common/logger.params.ts`), в том числе служебные сообщения Nest. На каждый запрос под `/v1` — одна строка с UUID запроса; тот же UUID уходит клиенту в заголовке `X-Request-Id`. Адрес клиента `req.remoteAddress` — `req.ip` Express по правилам `TRUST_PROXY`: за Caddy это IP клиента из `X-Forwarded-For`, а не адрес Caddy; порт соединения не пишется. Уровень строки — по ответу: 2xx/3xx — `info`, 4xx — `warn`, 5xx — `error`; у ошибки в строке есть `errorCode`, а у 500 ещё и `err` со стеком (фильтр кладёт исключение в `res.err`, отдельной строки нет). Тела запросов не пишутся. Маскируются заголовки `authorization` и `cookie`, параметры `sig` и `token` в адресе и в `req.query` (`token` — одноразовая ссылка подтверждения почты), поля `password`, `refreshToken`, `token` на верхнем и втором уровне записанного объекта. Уровень — `LOG_LEVEL`; e2e-тесты идут с `silent`. В `start:dev` вывод читаемый через `pino-pretty`, `start` и прод пишут JSON.
   - Запрос, который отклонил разборщик тела (битый JSON, тело больше 100 КБ), получает ответ в формате контракта, но строки в логе и `X-Request-Id` у него нет: Nest ставит разборщик тела раньше middleware модулей, в том числе pino-http.
 - **Лимиты** — `@nestjs/throttler` на `/v1/auth/*` (`src/auth/rate-limits.ts`). `AuthThrottlerGuard` стоит на `AuthController`, а не глобально; у каждого адреса свои счётчики, окно — 5 минут, после превышения запросы отклоняются те же 5 минут:
 
