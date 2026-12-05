@@ -17,9 +17,17 @@ export function maskUrlSecrets(url: string) {
 /** Set by ApiExceptionFilter on an error response. */
 type ResponseWithCode = ServerResponse & { locals?: { errorCode?: string } };
 
+/** The result of pino's standard request serializer; `raw` is the Express request. */
+type SerializedRequest = {
+  url?: string;
+  remoteAddress?: string;
+  remotePort?: number;
+  raw?: { ip?: string };
+};
+
 /**
  * Options of the HTTP log: a JSON line per request with a UUID (also sent as `X-Request-Id`),
- * the level by status, the error code, and secrets masked. Request bodies are not logged; the
+ * the client address by `trust proxy`, the level by status, the error code, and secrets masked. Request bodies are not logged; the
  * redaction paths for `password`, `refreshToken` and `token` guard against a logged object.
  * `destination` is stdout by default; the logging test passes a stream to read the lines.
  */
@@ -42,8 +50,12 @@ export function loggerParams(level: LevelWithSilent, destination?: DestinationSt
     },
     serializers: {
       // Gets the result of the standard serializer: `url` is the original one, with the query.
-      req: (req: { url?: string }) => {
+      req: (req: SerializedRequest) => {
         if (typeof req.url === 'string') req.url = maskUrlSecrets(req.url);
+        // The client address as Express sees it with TRUST_PROXY: behind Caddy the socket
+        // address and port are Caddy's own.
+        req.remoteAddress = req.raw?.ip ?? req.remoteAddress;
+        delete req.remotePort;
         return req;
       },
     },

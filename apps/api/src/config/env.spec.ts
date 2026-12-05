@@ -112,6 +112,8 @@ describe('envSchema', () => {
     });
     expect(env.PORT).toBe(4000);
     expect(env.CORS_ORIGINS).toEqual(['http://localhost:8081', 'https://unicore.example']);
+    // Production (deploy/docker-compose.prod.yml): no browser origin at all.
+    expect(envSchema.parse({ ...secrets, CORS_ORIGINS: '' }).CORS_ORIGINS).toEqual([]);
   });
 
   it('passes the proxy address to Express and refuses a blanket true', () => {

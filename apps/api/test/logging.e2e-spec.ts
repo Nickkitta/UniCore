@@ -9,6 +9,12 @@ import { createTestApp, type TestApp } from './app.js';
 // This file builds a single app: nestjs-pino keeps one pino-http instance per process,
 // made from the params of the first app, so a second app here would log to the same stream.
 
+// Behind a proxy on the loopback address, as behind Caddy: the client address in the log comes
+// from X-Forwarded-For. ConfigModule reads the environment when AppModule is imported.
+vi.hoisted(() => {
+  process.env.TRUST_PROXY = 'loopback';
+});
+
 // Open, so a made-up Authorization header reaches the log instead of a 401.
 @Controller('test-logs')
 @Public()
@@ -37,7 +43,14 @@ type LogLine = {
   level: number;
   msg?: string;
   errorCode?: string;
-  req?: { id: string; url: string; headers: Record<string, string>; query: Record<string, string> };
+  req?: {
+    id: string;
+    url: string;
+    headers: Record<string, string>;
+    query: Record<string, string>;
+    remoteAddress?: string;
+    remotePort?: number;
+  };
   res?: { statusCode: number };
   err?: { message: string; stack: string };
   body?: Record<string, string>;
@@ -100,6 +113,20 @@ describe('logging', () => {
 
     const log = lines.join('\n');
     for (const secret of secrets) expect(log).not.toContain(secret);
+  });
+
+  it('logs the client address the proxy forwards, not the address of the proxy', async () => {
+    const forwarded = await http()
+      .get('/v1/test-logs/full')
+      .set('X-Forwarded-For', '203.0.113.7')
+      .expect(409);
+    const forwardedLine = await lineOf(forwarded.headers['x-request-id']);
+    expect(forwardedLine.req?.remoteAddress).toBe('203.0.113.7');
+    expect(forwardedLine.req).not.toHaveProperty('remotePort');
+
+    const direct = await http().get('/v1/test-logs/full').expect(409);
+    const directLine = await lineOf(direct.headers['x-request-id']);
+    expect(directLine.req?.remoteAddress).toMatch(/^(::ffff:)?127\.0\.0\.1$|^::1$/);
   });
 
   it('logs a business error as a warning with its code and without a stack', async () => {
