@@ -123,9 +123,31 @@ docker image prune -f                           # старые образы за
 
 ## 6. Почта (задача 8.5)
 
-В `deploy/.env`: `MAIL_TRANSPORT=smtp`, `SMTP_URL`, `MAIL_FROM` с адресом на своём домене, `AUTH_REQUIRE_EMAIL_VERIFICATION=true`, затем `docker compose up -d`. Записи SPF, DKIM и DMARC добавьте в DNS домена так, как требует SMTP-провайдер; выбор провайдера — заметка к задаче 8.5 в плане.
+Письма подтверждения уходят через Yandex Cloud Postbox (выбор — заметка 8.5 в плане).
 
-Проверка: зарегистрируйте адреса Gmail, Яндекса и Mail.ru — письмо во «Входящих», ссылка из него подтверждает почту. Пока SMTP не настроен (`console`), ссылки видны в `docker compose logs api`.
+1. **Сервисный аккаунт** в том же каталоге, что и адрес Postbox: роль `postbox.sender`. В нём — **API-ключ** с областью действия `yc.postbox.send`. Ключ от бакета бэкапов для почты не подходит.
+2. **Адрес:** Postbox → «Создать адрес» → домен (`unicore-app.ru`), подпись DKIM — «Простая». Postbox покажет две записи CNAME.
+3. **DNS домена:**
+   - две CNAME из Postbox — имя без домена, если DNS-сервис его подставляет сам;
+   - TXT на корне: `v=spf1 include:spf.postbox.yandexcloud.net ~all`. Запись SPF на домене одна: если она уже есть, добавьте в неё `include:spf.postbox.yandexcloud.net` перед `~all`;
+   - TXT на `_dmarc`: `v=DMARC1; p=none`.
+
+   Дождитесь статуса DKIM `Success` на странице адреса.
+
+4. **`deploy/.env`**, затем `docker compose up -d`:
+
+   ```ini
+   MAIL_TRANSPORT=smtp
+   SMTP_URL=smtps://<идентификатор API-ключа>:<секрет>@postbox.cloud.yandex.net:465
+   MAIL_FROM=UniCore <no-reply@unicore-app.ru>
+   AUTH_REQUIRE_EMAIL_VERIFICATION=true
+   ```
+
+   Символы `/`, `+`, `=`, `@` и `:` в секрете заменяются %-кодами.
+
+**`MailTimeoutError: Mail connect timed out` в логе `api`** означает, что хостинг закрыл исходящие SMTP-порты. Timeweb Cloud закрывает их на новых серверах и открывает по запросу в поддержку. Проверка: `nc -vz -w 5 postbox.cloud.yandex.net 465` (и 587) должна выдать `succeeded`. Аккаунт, письмо которому не ушло, заново не регистрируют, а запрашивают письмо ещё раз: `POST /v1/auth/resend-verification` с `{ "email": … }`.
+
+Проверка 8.5: зарегистрируйте адреса Gmail, Яндекса и Mail.ru (`POST /v1/auth/sign-up` или из приложения). Письмо должно прийти во «Входящие», ссылка из него — подтвердить почту. Пока SMTP не настроен (`console`), ссылки видны в `docker compose logs api`.
 
 ## 7. Бэкапы (задача 8.6)
 
