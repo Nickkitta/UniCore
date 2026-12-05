@@ -129,6 +129,14 @@ describe('logging', () => {
     expect(directLine.req?.remoteAddress).toMatch(/^(::ffff:)?127\.0\.0\.1$|^::1$/);
   });
 
+  it('does not log a successful health check, which the container calls every 5 seconds', async () => {
+    const health = await http().get('/v1/health').expect(200);
+    // Lines are written as responses finish: once the next one is there, the health one would be.
+    const next = await http().get('/v1/test-logs/full').expect(409);
+    await lineOf(next.headers['x-request-id']);
+    expect(parsed().some((entry) => entry.req?.id === health.headers['x-request-id'])).toBe(false);
+  });
+
   it('logs a business error as a warning with its code and without a stack', async () => {
     const response = await http().get('/v1/test-logs/full').expect(409);
     const line = await lineOf(response.headers['x-request-id']);

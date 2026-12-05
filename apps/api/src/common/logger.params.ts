@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { apiPrefix } from '@unicore/shared';
 import type { Params } from 'nestjs-pino';
 import type { DestinationStream, LevelWithSilent } from 'pino';
 import type { Options } from 'pino-http';
@@ -12,6 +13,25 @@ const redacted = '[Redacted]';
  */
 export function maskUrlSecrets(url: string) {
   return url.replace(/([?&](?:sig|token)=)[^&#]*/gi, `$1${redacted}`);
+}
+
+const healthPath = `/${apiPrefix}/health`;
+
+/**
+ * The level of a request line by its status: 5xx and failures `error`, 4xx `warn`, the rest `info`.
+ * A successful health check is not logged: the container healthcheck calls it every 5 seconds
+ * and the ops check every minute, which would bury the real requests and outrun the log
+ * rotation. A failed one (503, the database is down) is logged as any other error.
+ */
+export function httpLogLevel(
+  req: IncomingMessage & { originalUrl?: string },
+  res: ServerResponse,
+  error?: Error,
+): LevelWithSilent {
+  if (error || res.statusCode >= 500) return 'error';
+  if (res.statusCode >= 400) return 'warn';
+  const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
+  return path === healthPath ? 'silent' : 'info';
 }
 
 /** Set by ApiExceptionFilter on an error response. */
@@ -27,8 +47,9 @@ type SerializedRequest = {
 
 /**
  * Options of the HTTP log: a JSON line per request with a UUID (also sent as `X-Request-Id`),
- * the client address by `trust proxy`, the level by status, the error code, and secrets masked. Request bodies are not logged; the
- * redaction paths for `password`, `refreshToken` and `token` guard against a logged object.
+ * the client address by `trust proxy`, the level by status (`httpLogLevel`), the error code, and
+ * secrets masked. Request bodies are not logged; the redaction paths for `password`,
+ * `refreshToken` and `token` guard against a logged object.
  * `destination` is stdout by default; the logging test passes a stream to read the lines.
  */
 export function loggerParams(level: LevelWithSilent, destination?: DestinationStream): Params {
@@ -39,10 +60,7 @@ export function loggerParams(level: LevelWithSilent, destination?: DestinationSt
       res.setHeader('X-Request-Id', id);
       return id;
     },
-    customLogLevel: (_req, res, error) => {
-      if (error || res.statusCode >= 500) return 'error';
-      return res.statusCode >= 400 ? 'warn' : 'info';
-    },
+    customLogLevel: httpLogLevel,
     // Called again when the response is finished, after the exception filter set the code.
     customProps: (_req, res) => {
       const errorCode = (res as ResponseWithCode).locals?.errorCode;

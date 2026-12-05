@@ -1,4 +1,5 @@
-import { maskUrlSecrets } from './logger.params.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { httpLogLevel, maskUrlSecrets } from './logger.params.js';
 
 describe('maskUrlSecrets', () => {
   it('masks the signature of a photo link', () => {
@@ -23,5 +24,33 @@ describe('maskUrlSecrets', () => {
 
   it('leaves a URL without a query alone', () => {
     expect(maskUrlSecrets('/v1/health')).toBe('/v1/health');
+  });
+});
+
+describe('httpLogLevel', () => {
+  const level = (url: string, statusCode: number, error?: Error) =>
+    httpLogLevel(
+      { url, originalUrl: url } as IncomingMessage & { originalUrl: string },
+      { statusCode } as ServerResponse,
+      error,
+    );
+
+  it('sets the level by the status', () => {
+    expect(level('/v1/snapshot', 200)).toBe('info');
+    expect(level('/v1/activities', 409)).toBe('warn');
+    expect(level('/v1/snapshot', 500)).toBe('error');
+    expect(level('/v1/snapshot', 200, new Error('aborted'))).toBe('error');
+  });
+
+  it('skips a successful health check and keeps a failed one', () => {
+    expect(level('/v1/health', 200)).toBe('silent');
+    expect(level('/v1/health?probe=1', 200)).toBe('silent');
+    expect(level('/v1/health', 503)).toBe('error');
+  });
+
+  it('logs other paths that start the same way', () => {
+    expect(level('/v1/healthz', 404)).toBe('warn');
+    expect(level('/v1/health/extra', 404)).toBe('warn');
+    expect(level('/v1/healthy', 200)).toBe('info');
   });
 });
