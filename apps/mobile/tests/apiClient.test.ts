@@ -6,56 +6,23 @@ import {
   type Tokens,
 } from '@unicore/shared';
 
+import { ApiError, NetworkError } from '../src/services/apiClient';
 import {
-  ApiError,
-  createApiClient,
-  NetworkError,
-  type ApiClientOptions,
-  type SessionChange,
-} from '../src/services/apiClient';
-import { createSessionStore, sessionKey, type Session } from '../src/services/session';
+  apiError,
+  baseUrl,
+  createTestClient as setup,
+  fakeFetch,
+  json,
+  signedIn,
+  type FakeFetch,
+  type Sent,
+} from './fakeApi';
 
-const baseUrl = 'https://api.example.test';
-const signedIn: Session = { accessToken: 'access-1', refreshToken: 'refresh-1', expiresAt: 1 };
 const renewed: Tokens = { accessToken: 'access-2', refreshToken: 'refresh-2', expiresIn: 900 };
 const ok = { schema: healthResponseSchema };
 
-type Sent = {
-  method: string;
-  path: string;
-  token: string | null;
-  body: unknown;
-  init: RequestInit;
-};
-
-function json(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-const apiError = (status: number, code: string) =>
-  json(status, { error: { code, message: `debug: ${code}` } });
-
 const html = (status: number) =>
   new Response('<html>Bad Gateway</html>', { status, headers: { 'Content-Type': 'text/html' } });
-
-/** A fetch that hands each request to `handle` as method, path after the base URL and token. */
-function fakeFetch(handle: (sent: Sent) => Response | Promise<Response>) {
-  return vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = String(input);
-    expect(url.startsWith(`${baseUrl}/`)).toBe(true);
-    const token = new Headers(init.headers).get('Authorization');
-    return handle({
-      method: init.method ?? 'GET',
-      path: url.slice(baseUrl.length),
-      token: token === null ? null : token.replace(/^Bearer /, ''),
-      body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body,
-      init,
-    });
-  });
-}
 
 /** Answers 200 to the renewed token, 401 to any other, and `refresh` to POST /v1/auth/refresh. */
 function tokenServer(refresh: (sent: Sent) => Response | Promise<Response>) {
@@ -67,28 +34,7 @@ function tokenServer(refresh: (sent: Sent) => Response | Promise<Response>) {
   });
 }
 
-function setup(
-  fetch: ReturnType<typeof fakeFetch>,
-  { saved = signedIn, ...options }: Partial<ApiClientOptions> & { saved?: Session | null } = {},
-) {
-  const items = new Map<string, string>();
-  if (saved) items.set(sessionKey, JSON.stringify(saved));
-  const sessionStore = createSessionStore({
-    getItem: async (key) => items.get(key) ?? null,
-    setItem: async (key, value) => void items.set(key, value),
-    removeItem: async (key) => void items.delete(key),
-  });
-  const client = createApiClient({ baseUrl, sessionStore, fetch, now: () => 1_000, ...options });
-  const changes: SessionChange[] = [];
-  client.onSessionChange((change) => changes.push(change));
-  const stored = () => {
-    const raw = items.get(sessionKey);
-    return raw === undefined ? null : (JSON.parse(raw) as Session);
-  };
-  return { client, changes, stored };
-}
-
-const refreshCalls = (fetch: ReturnType<typeof fakeFetch>) =>
+const refreshCalls = (fetch: FakeFetch) =>
   fetch.mock.calls.filter(([input]) => String(input).endsWith('/v1/auth/refresh')).length;
 
 function deferred() {

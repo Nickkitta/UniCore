@@ -9,26 +9,7 @@ import {
 import type { EventRoom, Snapshot } from '@unicore/shared';
 import type { CampusRepository } from './contracts';
 import { isSnapshot } from './mockRepository';
-
-export function signedOutSnapshot(): Snapshot {
-  return {
-    version: 1,
-    session: false,
-    profile: {
-      id: '',
-      name: '',
-      email: '',
-      faculty: '',
-      course: '',
-      group: '',
-      bio: '',
-      interests: [],
-    },
-    activities: [],
-    joinedIds: [],
-    savedIds: [],
-  };
-}
+import { signedOutSnapshot } from './snapshot';
 
 export function backendError(error: unknown): Error {
   const value = error as { code?: string; message?: string };
