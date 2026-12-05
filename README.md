@@ -21,8 +21,7 @@ npm.cmd start
 1. Подключи компьютер и телефон к одной Wi-Fi-сети.
 2. Установи совместимый с **SDK 58** [Expo Go для Android](https://expo.dev/go?sdkVersion=58&platform=android&device=true). Если установленный Expo Go уже поддерживает SDK 58, менять его не нужно.
 3. В Expo Go выбери сканирование QR. QR появится в терминале; ещё его можно открыть на компьютере по адресу [localhost:8081/connect.html](http://localhost:8081/connect.html).
-4. Войди по почте и паролю аккаунта Supabase Auth — параметры подключения берутся из `apps/mobile/.env.local` (шаблон — `apps/mobile/.env.example`)
-   Для автономного режима явно установи `EXPO_PUBLIC_DATA_MODE=mock` и перезапусти Expo
+4. Войди по почте и паролю. Режим данных и параметры подключения задаются в `apps/mobile/.env.local` (шаблон — `apps/mobile/.env.example`): `EXPO_PUBLIC_DATA_MODE=api` — свой сервер из `apps/api` по адресу `EXPO_PUBLIC_API_BASE_URL`, `supabase` — аккаунт Supabase Auth (так и без заданного режима), `mock` — автономный режим. После смены режима перезапусти Expo
 5. Меняй файлы в `apps/mobile/src/` (общие типы, справочники и проверки — в `packages/shared/src/`): Expo обновляет приложение через Fast Refresh. Оставляй терминал с сервером открытым; Ctrl+C останавливает его.
 
 В обычном PowerShell подходит `npm`, но `npm.cmd` работает и при запрете запуска PowerShell-скриптов. `npm ci` нужен только после первого скачивания или изменения lock-файла.
