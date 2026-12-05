@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "UniCore",
-    "slug": "unicore-volsu",
+    "slug": "unicore",
     "scheme": "unicore",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -47,9 +47,9 @@
         }
       },
       "eas": {
-        "projectId": "cf6fab1f-649a-49d8-a14d-3d5e2b89d959"
+        "projectId": "bd629fbe-eb7e-4b4f-a954-cd5985700216"
       }
     },
-    "owner": "ghaelfar"
+    "owner": "ilyapetuchov0"
   }
 }
