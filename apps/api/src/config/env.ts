@@ -89,6 +89,12 @@ const envObject = z.object({
     .url({ protocol: /^https?$/, error: 'must be an http:// or https:// URL' })
     .default('http://localhost:3000')
     .transform((value) => value.replace(/\/+$/, '')),
+  // The operator of personal data named in the consent and the privacy policy (task 8.9):
+  // full name, the address of the operator, an email for requests. Not in the repository, as a
+  // person's address shouldn't be; without them the pages show placeholders.
+  OPERATOR_NAME: optional(z.string().trim().min(1).max(200)),
+  OPERATOR_ADDRESS: optional(z.string().trim().min(1).max(300)),
+  OPERATOR_EMAIL: optional(z.email()),
   // `console` writes emails to the log (development), `smtp` sends them through SMTP_URL.
   MAIL_TRANSPORT: z.enum(['console', 'smtp']).default('console'),
   SMTP_URL: optional(z.url({ protocol: /^smtps?$/, error: 'must be an smtp:// or smtps:// URL' })),

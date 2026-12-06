@@ -1,7 +1,7 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { type AccountKind, normalizeEmail } from '@unicore/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { DomainError } from '../common/domain-error.js';
 import type { Db, Tx } from '../db/database.js';
 import { profiles, users } from '../db/schema.js';
@@ -19,6 +19,8 @@ export interface NewAccount {
   name: string;
   /** A partner account of this company; a student account without it. */
   company?: string;
+  /** The edition of the consent to the processing of personal data the person accepted. */
+  consentVersion: string;
 }
 
 /** What a sign-in presents: the portal is the kind of account the user chose on the screen. */
@@ -57,7 +59,12 @@ export class UsersService implements OnModuleInit {
       // unique index and gets no row back.
       const [user] = await tx
         .insert(users)
-        .values({ email, passwordHash })
+        .values({
+          email,
+          passwordHash,
+          consentVersion: account.consentVersion,
+          consentAcceptedAt: sql`now()`,
+        })
         .onConflictDoNothing({ target: users.email })
         .returning({ id: users.id });
       if (!user) throw new DomainError('UNICORE_EMAIL_TAKEN');

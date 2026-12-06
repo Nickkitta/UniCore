@@ -21,6 +21,7 @@ import {
   type SignInRequest,
   type SignUpRequest,
   type Snapshot,
+  personalDataConsentVersion,
 } from '@unicore/shared';
 
 import { ApiError, type ApiClient } from './apiClient';
@@ -78,7 +79,14 @@ export function createHttpRepository({
     },
     async signUp(email, password, name, partner) {
       const answer = await client.request('POST', '/auth/sign-up', {
-        body: { email: normalizeEmail(email), password, name, partner } satisfies SignUpRequest,
+        // The sign-in screen sends nothing until the consent box is checked
+        body: {
+          email: normalizeEmail(email),
+          password,
+          name,
+          partner,
+          consentVersion: personalDataConsentVersion,
+        } satisfies SignUpRequest,
         schema: signUpResponseSchema,
         auth: false,
       });

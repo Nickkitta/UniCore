@@ -3,6 +3,8 @@ import { Pressable, View, Share } from 'react-native';
 import { router } from 'expo-router';
 import { Avatar, Button, Chip, Row, Screen, Txt } from '../../components/ui';
 import { BuildInfo } from '../../components/BuildInfo';
+import { LegalLinks } from '../../components/LegalLinks';
+import { dataMode } from '../../services/dataMode';
 import { useCampus } from '../../state/CampusProvider';
 import { campusRepository, isMockMode } from '../../services';
 import { themes, useTheme } from '../../theme';
@@ -160,6 +162,7 @@ export default function Profile() {
         ) : (
           <Button title="Сбросить демоданные" secondary onPress={() => setConfirmReset(true)} />
         ))}
+      {dataMode === 'api' && <LegalLinks />}
       <BuildInfo />
     </Screen>
   );

@@ -56,6 +56,10 @@ export const users = pgTable(
     email: text('email').notNull().unique(),
     passwordHash: text('password_hash').notNull(),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    // The consent to the processing of personal data given at sign-up (task 8.9): its edition
+    // (personalDataConsentVersion) and when. Empty for accounts made before it and by the seeder.
+    consentVersion: text('consent_version'),
+    consentAcceptedAt: timestamp('consent_accepted_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [

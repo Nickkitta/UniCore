@@ -1,4 +1,4 @@
-import { errorMessages } from '@unicore/shared';
+import { errorMessages, personalDataConsentVersion as consentVersion } from '@unicore/shared';
 import type { Response } from 'supertest';
 import { authRateLimits, authRateWindowMs } from '../src/auth/rate-limits.js';
 import { createTestApp, type TestApp } from './app.js';
@@ -91,7 +91,12 @@ describe('rate limits of /v1/auth/*', () => {
 
   it('limits sign-up and resend-verification by email too', async () => {
     const signUp = () =>
-      post('sign-up', { email: 'twice@example.test', password: 'correct horse', name: 'Аня' });
+      post('sign-up', {
+        consentVersion,
+        email: 'twice@example.test',
+        password: 'correct horse',
+        name: 'Аня',
+      });
     const signUps = await statuses(authRateLimits.email, signUp);
     expect(signUps).toEqual([201, ...Array(authRateLimits.email - 1).fill(409)]);
     expectRateLimited(await signUp());

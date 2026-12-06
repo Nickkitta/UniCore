@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
-import { errorMessages, type Activity, type Snapshot, type Tokens } from '@unicore/shared';
+import {
+  errorMessages,
+  type Activity,
+  type Snapshot,
+  type Tokens,
+  personalDataConsentVersion,
+} from '@unicore/shared';
 
 import { sessionKey, type Session } from '../../src/services/session';
 import {
@@ -161,11 +167,23 @@ test('real auth UI: confirmation, failed login, session restore and refresh, ser
   await page.getByLabel('Имя', { exact: true }).fill('Никита');
   await page.getByLabel('Почта', { exact: true }).fill(email);
   await page.getByLabel('Пароль', { exact: true }).fill(password);
+  // The consent box starts unchecked, and without it nothing goes to the server
+  const consent = page.getByRole('checkbox', { name: 'Согласие на обработку персональных данных' });
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByRole('link', { name: 'политикой их обработки' })).toBeVisible();
+  await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
+  await expect(page.getByText('Отметь согласие на обработку персональных данных')).toBeVisible();
+  expect(sent('POST', '/auth/sign-up')).toEqual([]);
+  await consent.click();
+  await expect(consent).toBeChecked();
   await page.getByRole('button', { name: 'Зарегистрироваться', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Подтверди почту' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'События', exact: true })).toHaveCount(0);
   expect(sent('POST', '/auth/sign-up')).toEqual([
-    expect.objectContaining({ token: null, body: { email, password, name: 'Никита' } }),
+    expect.objectContaining({
+      token: null,
+      body: { email, password, name: 'Никита', consentVersion: personalDataConsentVersion },
+    }),
   ]);
   await page.getByRole('button', { name: 'Отправить письмо ещё раз' }).click();
   await expect(page.getByRole('alert')).toHaveText(errorMessages.UNICORE_RATE_LIMIT);

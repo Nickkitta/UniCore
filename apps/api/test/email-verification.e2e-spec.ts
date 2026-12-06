@@ -1,3 +1,4 @@
+import { personalDataConsentVersion as consentVersion } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { EmailVerificationService } from '../src/auth/email-verification.service.js';
 import { emailTokens, users } from '../src/db/schema.js';
@@ -34,7 +35,12 @@ describe('email verification with AUTH_REQUIRE_EMAIL_VERIFICATION=true', () => {
   }
 
   async function signUp(email: string) {
-    const response = await post('sign-up', { email, password: 'correct horse', name: 'Аня' });
+    const response = await post('sign-up', {
+      consentVersion,
+      email,
+      password: 'correct horse',
+      name: 'Аня',
+    });
     expect(response.status).toBe(201);
     return response;
   }

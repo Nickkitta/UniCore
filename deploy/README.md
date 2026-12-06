@@ -76,7 +76,7 @@ cd /opt/unicore/deploy
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 24   # POSTGRES_PASSWORD
 openssl rand -hex 32   # JWT_SECRET, ещё раз — FILES_SECRET, ещё раз — RESTIC_PASSWORD
-nano .env              # UNICORE_DOMAIN и секреты; почта и бэкапы — шаги 6 и 7
+nano .env              # UNICORE_DOMAIN и секреты; почта и бэкапы — шаги 6 и 7; оператор — раздел «Согласие и политика»
 mkdir -p releases      # выпуски приложения (шаг 9): без каталога compose не запустится
 
 docker compose up -d --build --wait
@@ -246,6 +246,17 @@ npm run release:ota -- --message "Исправлен чат"
 - вторая сборка вызывает окно со списком изменений, а «Скачать» ставит APK поверх с сохранением входа;
 - с `--required` появляется экран «Обновите приложение»;
 - в авиарежиме приложение запускается без окон и зависаний.
+
+## Согласие и политика обработки (задача 8.9)
+
+Приложение показывает при регистрации согласие на обработку персональных данных и политику обработки — страницы `/v1/legal/consent` и `/v1/legal/privacy`. Данные оператора в них берутся из `deploy/.env`, в репозитории их нет:
+
+```bash
+nano .env              # OPERATOR_NAME — ФИО, OPERATOR_ADDRESS — адрес, OPERATOR_EMAIL — почта для обращений
+docker compose up -d   # api перечитает переменные
+```
+
+Проверка: `https://<домен>/v1/legal/consent` и `/v1/legal/privacy` показывают ваши данные без заглушек в квадратных скобках, а в `docker compose logs api` после старта нет предупреждения `OPERATOR_NAME, OPERATOR_ADDRESS or OPERATOR_EMAIL is not set`. Сами тексты — в `apps/api/src/legal/legal-documents.ts`: правка согласия требует новой `personalDataConsentVersion` в `packages/shared/src/api/legal.ts`.
 
 ## Перезагрузка VPS
 

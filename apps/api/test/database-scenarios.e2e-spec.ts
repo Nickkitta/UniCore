@@ -5,6 +5,7 @@ import {
   snapshotSchema,
   tokensSchema,
   uploadPhotoResponseSchema,
+  personalDataConsentVersion as consentVersion,
 } from '@unicore/shared';
 import { count, eq } from 'drizzle-orm';
 import { hashPartnerCode } from '../src/admin/partner-codes.service.js';
@@ -134,7 +135,13 @@ describe('PostgreSQL migration and permissions', () => {
         t
           .http()
           .post('/v1/auth/sign-up')
-          .send({ email, password: 'correct horse', name: 'Лена', partner: { company, code } }),
+          .send({
+            consentVersion,
+            email,
+            password: 'correct horse',
+            name: 'Лена',
+            partner: { company, code },
+          }),
       );
 
     const code = await issue();
@@ -144,6 +151,7 @@ describe('PostgreSQL migration and permissions', () => {
       .http()
       .post('/v1/auth/sign-up')
       .send({
+        consentVersion,
         email: 'lena@example.test',
         password: 'correct horse',
         name: 'Лена',

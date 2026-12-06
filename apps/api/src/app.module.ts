@@ -12,6 +12,7 @@ import { loggerParams } from './common/logger.params.js';
 import { type Env, envSchema } from './config/env.js';
 import { DatabaseModule } from './db/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { LegalModule } from './legal/legal.module.js';
 import { mailOptions } from './mail/mail.options.js';
 import { PhotosModule } from './photos/photos.module.js';
 import { ProfileModule } from './profile/profile.module.js';
@@ -61,6 +62,8 @@ import { StorageModule } from './storage/storage.module.js';
     PhotosModule,
     // No database: reads the files of RELEASES_DIR.
     ReleasesModule,
+    // The consent and the privacy policy as open pages.
+    LegalModule,
     // No routes: the seed commands call it.
     SeedModule,
   ],

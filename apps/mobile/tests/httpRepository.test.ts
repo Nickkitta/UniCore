@@ -8,6 +8,7 @@ import {
   type Profile,
   type Snapshot,
   type Tokens,
+  personalDataConsentVersion,
 } from '@unicore/shared';
 
 import { createSeed } from '../src/data/seed';
@@ -299,7 +300,12 @@ describe('http repository', () => {
         method: 'POST',
         path: '/v1/auth/sign-up',
         token: null,
-        body: { email: 'ann@example.com', password: 'long-password', name: 'Аня' },
+        body: {
+          email: 'ann@example.com',
+          password: 'long-password',
+          name: 'Аня',
+          consentVersion: personalDataConsentVersion,
+        },
       },
       snapshotRequest('access-2'),
     ]);
@@ -334,6 +340,7 @@ describe('http repository', () => {
       password: 'long-password',
       name: 'Олег',
       partner: { company: 'ООО Ромашка', code },
+      consentVersion: personalDataConsentVersion,
     });
   });
 

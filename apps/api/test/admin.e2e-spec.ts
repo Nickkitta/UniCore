@@ -1,4 +1,8 @@
-import { errorMessages, partnerCodeResponseSchema } from '@unicore/shared';
+import {
+  errorMessages,
+  partnerCodeResponseSchema,
+  personalDataConsentVersion as consentVersion,
+} from '@unicore/shared';
 import { count, eq } from 'drizzle-orm';
 import { AdminsService } from '../src/admin/admins.service.js';
 import { partnerCodes, profiles, users } from '../src/db/schema.js';
@@ -43,6 +47,7 @@ describe('POST /v1/admin/partner-codes', () => {
         .http()
         .post('/v1/auth/sign-up')
         .send({
+          consentVersion,
           email,
           password: 'correct horse',
           name: 'Лена',

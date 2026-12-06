@@ -53,6 +53,9 @@ const expectedOpenRoutes = [
   'GET /v1/updates/manifest',
   // The update dialog; an outdated build may not be able to sign in.
   'GET /v1/app/version',
+  // The consent and the privacy policy: read before sign-up, the policy published openly.
+  'GET /v1/legal/consent',
+  'GET /v1/legal/privacy',
   'GET /v1/test-auth/open',
 ];
 

@@ -65,6 +65,10 @@ services:
       MAIL_TRANSPORT: ${MAIL_TRANSPORT:-console}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
+      # The operator of personal data in the consent and the privacy policy (/v1/legal/*).
+      OPERATOR_NAME: ${OPERATOR_NAME:-}
+      OPERATOR_ADDRESS: ${OPERATOR_ADDRESS:-}
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # The release scripts write it over SSH; the api only reads the manifests and android.json.
       RELEASES_DIR: /releases

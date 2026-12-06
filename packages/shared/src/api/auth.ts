@@ -15,12 +15,17 @@ export const signInRequestSchema = z.object({
 });
 export type SignInRequest = z.infer<typeof signInRequestSchema>;
 
-/** POST /v1/auth/sign-up; `partner` registers a company with a code from an administrator. */
+/**
+ * POST /v1/auth/sign-up; `partner` registers a company with a code from an administrator.
+ * `consentVersion` is the edition of the consent the person accepted: without it, or with an
+ * older one, the server answers UNICORE_CONSENT_REQUIRED (a rule of its own, not the schema).
+ */
 export const signUpRequestSchema = z.object({
   email: emailSchema,
   password: z.string(),
   name: textSchema(1, 40),
   partner: z.object({ company: textSchema(1, 80), code: textSchema(1, 200) }).optional(),
+  consentVersion: z.string().max(40).optional(),
 });
 export type SignUpRequest = z.infer<typeof signUpRequestSchema>;
 

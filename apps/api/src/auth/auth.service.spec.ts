@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { ConfigService } from '@nestjs/config';
 import type { Mailer, MailSendOptions, MailSendResult } from '@nestjs/mail';
-import { errorStatus } from '@unicore/shared';
+import { errorStatus, personalDataConsentVersion as consentVersion } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -83,6 +83,7 @@ const codeRow = async (code: string) => {
 
 /** A partner sign-up request with the given code. */
 const partnerSignUp = (email: string, code: string) => ({
+  consentVersion,
   email,
   password: 'correct horse',
   name: 'Боря',
@@ -92,6 +93,7 @@ const partnerSignUp = (email: string, code: string) => ({
 describe('AuthService.signUp', () => {
   it('creates a student and opens a session for them', async () => {
     const result = await service.signUp({
+      consentVersion,
       email: 'new@example.test',
       password: 'correct horse',
       name: 'Аня',
@@ -103,6 +105,17 @@ describe('AuthService.signUp', () => {
     expect(profile).toMatchObject({ accountKind: 'student', name: 'Аня' });
     expect(await sessionsOf(userId)).toHaveLength(1);
     expect(result.expiresIn).toBe(900);
+  });
+
+  it('refuses without the current consent before anything else: UNICORE_CONSENT_REQUIRED, 422', async () => {
+    const account = { email: 'no-consent@example.test', password: '1234567', name: 'Аня' };
+    for (const consent of [{}, { consentVersion: '2000-01-01' }]) {
+      // Even a weak password is not checked first: the consent comes before the account.
+      const code = await errorCode(service.signUp({ ...account, ...consent }));
+      expect(code).toBe('UNICORE_CONSENT_REQUIRED');
+      expect(errorStatus[code]).toBe(422);
+    }
+    expect(await db.select().from(users).where(eq(users.email, account.email))).toEqual([]);
   });
 });
 
@@ -215,6 +228,7 @@ describe('with AUTH_REQUIRE_EMAIL_VERIFICATION', () => {
 
   it('signs up without a session and mails a link stored with the account', async () => {
     const result = await strict.signUp({
+      consentVersion,
       email: 'strict@example.test',
       password: 'correct horse',
       name: 'Аня',
@@ -282,7 +296,12 @@ describe('with AUTH_REQUIRE_EMAIL_VERIFICATION', () => {
   it('is off by default: an unconfirmed email signs in and sign-up mails nothing', async () => {
     const user = await createUser(db, { verified: false });
     await service.signIn(credentials(user.email));
-    await service.signUp({ email: 'relaxed@example.test', password: 'correct horse', name: 'Аня' });
+    await service.signUp({
+      consentVersion,
+      email: 'relaxed@example.test',
+      password: 'correct horse',
+      name: 'Аня',
+    });
     expect(send).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { verify } from '@node-rs/argon2';
-import { errorStatus } from '@unicore/shared';
+import { errorStatus, personalDataConsentVersion as consentVersion } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -51,6 +51,7 @@ async function errorCode(promise: Promise<unknown>) {
 describe('UsersService.create', () => {
   it('creates a student with a profile and keeps only a hash of the password', async () => {
     const { id, email } = await service.create({
+      consentVersion,
       email: 'anya@example.test',
       password,
       name: 'Аня',
@@ -60,6 +61,9 @@ describe('UsersService.create', () => {
     const [user] = await usersWithEmail(email);
     expect(user.id).toBe(id);
     expect(user.emailVerifiedAt).toBeNull();
+    // The consent the person accepted at sign-up, with the time of acceptance.
+    expect(user.consentVersion).toBe(consentVersion);
+    expect(user.consentAcceptedAt).toBeInstanceOf(Date);
     expect(user.passwordHash).not.toContain(password);
     expect(user.passwordHash.startsWith('$argon2id$')).toBe(true);
     expect(await verifyPassword(user.passwordHash, password)).toBe(true);
@@ -69,11 +73,16 @@ describe('UsersService.create', () => {
   });
 
   it('treats `Test@Example.com ` and `test@example.com` as one account: UNICORE_EMAIL_TAKEN, 409', async () => {
-    const first = await service.create({ email: 'Test@Example.com ', password, name: 'Аня' });
+    const first = await service.create({
+      consentVersion,
+      email: 'Test@Example.com ',
+      password,
+      name: 'Аня',
+    });
     expect(first.email).toBe('test@example.com');
 
     const code = await errorCode(
-      service.create({ email: 'test@example.com', password, name: 'Боря' }),
+      service.create({ consentVersion, email: 'test@example.com', password, name: 'Боря' }),
     );
     expect(code).toBe('UNICORE_EMAIL_TAKEN');
     expect(errorStatus[code]).toBe(409);
@@ -82,7 +91,12 @@ describe('UsersService.create', () => {
 
   it('rejects a short password before writing anything: UNICORE_WEAK_PASSWORD, 422', async () => {
     const code = await errorCode(
-      service.create({ email: 'short@example.test', password: '1234567', name: 'Аня' }),
+      service.create({
+        consentVersion,
+        email: 'short@example.test',
+        password: '1234567',
+        name: 'Аня',
+      }),
     );
     expect(code).toBe('UNICORE_WEAK_PASSWORD');
     expect(errorStatus[code]).toBe(422);
@@ -91,8 +105,8 @@ describe('UsersService.create', () => {
 
   it('lets only one of two parallel sign-ups with one email through', async () => {
     const results = await Promise.allSettled([
-      service.create({ email: 'race@example.test', password, name: 'Аня' }),
-      service.create({ email: 'race@example.test', password, name: 'Боря' }),
+      service.create({ consentVersion, email: 'race@example.test', password, name: 'Аня' }),
+      service.create({ consentVersion, email: 'race@example.test', password, name: 'Боря' }),
     ]);
     expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     const reasons = results.flatMap((result) =>
@@ -105,7 +119,12 @@ describe('UsersService.create', () => {
   it('writes the user and the profile in one transaction', async () => {
     // A name the schema would reject breaks the profile CHECK: the user must not stay behind.
     await expect(
-      service.create({ email: 'long@example.test', password, name: 'я'.repeat(41) }),
+      service.create({
+        consentVersion,
+        email: 'long@example.test',
+        password,
+        name: 'я'.repeat(41),
+      }),
     ).rejects.toThrow();
     expect(await usersWithEmail('long@example.test')).toEqual([]);
   });
@@ -113,12 +132,15 @@ describe('UsersService.create', () => {
   it('runs inTransaction in the same transaction: if it throws, there is no account', async () => {
     let seen: string | undefined;
     await expect(
-      service.create({ email: 'hook@example.test', password, name: 'Аня' }, async (tx, userId) => {
-        seen = userId;
-        const [user] = await tx.select().from(users).where(eq(users.id, userId));
-        expect(user.email).toBe('hook@example.test');
-        throw new Error('the link could not be stored');
-      }),
+      service.create(
+        { consentVersion, email: 'hook@example.test', password, name: 'Аня' },
+        async (tx, userId) => {
+          seen = userId;
+          const [user] = await tx.select().from(users).where(eq(users.id, userId));
+          expect(user.email).toBe('hook@example.test');
+          throw new Error('the link could not be stored');
+        },
+      ),
     ).rejects.toThrow('the link could not be stored');
     expect(seen).toBeDefined();
     expect(await usersWithEmail('hook@example.test')).toEqual([]);

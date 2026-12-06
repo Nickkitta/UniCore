@@ -17,3 +17,4 @@ export * from './api/rooms.ts';
 export * from './api/photos.ts';
 export * from './api/admin.ts';
 export * from './api/releases.ts';
+export * from './api/legal.ts';

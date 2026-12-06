@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { SignInRequest, SignUpRequest, SignUpResponse, Tokens } from '@unicore/shared';
+import {
+  personalDataConsentVersion,
+  type SignInRequest,
+  type SignUpRequest,
+  type SignUpResponse,
+  type Tokens,
+} from '@unicore/shared';
 import { PartnerCodesService } from '../admin/partner-codes.service.js';
 import { DomainError } from '../common/domain-error.js';
 import type { Env } from '../config/env.js';
@@ -26,15 +32,20 @@ export class AuthService {
   /**
    * A student account, or a partner account with a code from an administrator. With
    * AUTH_REQUIRE_EMAIL_VERIFICATION it gets a confirmation email and no session yet;
-   * otherwise a session right away.
+   * otherwise a session right away. Only with the consent to the processing of personal data
+   * in its current edition (152-FZ): otherwise UNICORE_CONSENT_REQUIRED, before anything else.
    */
   async signUp(request: SignUpRequest): Promise<SignUpResponse> {
+    if (request.consentVersion !== personalDataConsentVersion) {
+      throw new DomainError('UNICORE_CONSENT_REQUIRED');
+    }
     const { partner } = request;
     const account = {
       email: request.email,
       password: request.password,
       name: request.name,
       company: partner?.company,
+      consentVersion: request.consentVersion,
     };
 
     /** The confirmation link token, issued only with AUTH_REQUIRE_EMAIL_VERIFICATION. */

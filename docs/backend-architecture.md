@@ -82,7 +82,7 @@ packages/shared/src/
     common.ts      id (UUID), почта (trim и нижний регистр), категория, строка с длиной после trim
     errors.ts      HTTP-статус каждого кода, тело ошибки
     health.ts      GET /v1/health
-    auth.ts        sign-in, sign-up, refresh, sign-out, повторное письмо, ссылка из письма, токены
+    auth.ts        sign-in, sign-up (с редакцией согласия), refresh, sign-out, повторное письмо, ссылка из письма, токены
     profile.ts     PATCH /v1/profile
     snapshot.ts    снимок: событие, профиль, сообщество — z.infer совпадает с models.ts
     activities.ts  создание события, запись, закладки
@@ -91,6 +91,7 @@ packages/shared/src/
     admin.ts       промокод партнёра
     releases.ts    выпуски приложения: заголовки запроса обновления, файлы current.json и android.json,
                    GET /v1/app/version, пути в RELEASES_DIR; ими пользуются и сервер, и скрипты выпуска
+    legal.ts       редакция согласия на обработку персональных данных, адреса страниц согласия и политики
 ```
 
 Сервер проверяет этими схемами вход (`@Body({ schema })`), приложение — разбирает ими ответы в `httpRepository`. Изменение контракта — один коммит, который правит обе стороны. Типы, выведенные из схем ответа, совпадают с `Snapshot`, `Activity` и `EventRoom` из `models.ts` — это проверяют тесты типов пакета. Отличие одно: в событии из API нет `photoPaths`, поля Supabase.
@@ -118,6 +119,7 @@ flowchart TB
   storage["StorageModule"]
   seed["SeedModule"]
   releases["ReleasesModule"]
+  legal["LegalModule"]
   auth --> mail
   auth --> admin
   snapshot --> photos
@@ -126,20 +128,21 @@ flowchart TB
 
 `AppModule` импортирует все модули; стрелки — зависимости между функциональными модулями. Циклов нет: проверка прав администратора — отдельный guard в `AdminModule`, а `AuthModule` берёт у него только `PartnerCodesService`.
 
-| Модуль                        | Отвечает за                                                                              | Адреса                                                                                      | Пишет в таблицы                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`                   | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens`          |
-| `ProfileModule`               | свой профиль и тема                                                                      | `PATCH /v1/profile`                                                                         | `profiles`                                                                       |
-| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                              | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)                       |
-| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                                | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                                |
-| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                                     | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                                  |
-| `SnapshotModule`              | сборка снимка, только чтение                                                             | `GET /v1/snapshot`                                                                          | —                                                                                |
-| `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard` | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                                        |
-| `HealthModule`                | проверка живости сервера и базы                                                          | `GET /v1/health`                                                                            | —                                                                                |
-| `ReleasesModule`              | выпуски приложения из `RELEASES_DIR`: манифест обновлений по воздуху, текущий APK (7.5)  | `GET /v1/updates/manifest`, `GET /v1/app/version`                                           | — (файлы выпусков пишут скрипты на компьютере владельца)                         |
-| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`       | —                                                                                           | —                                                                                |
-| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                | —                                                                                           | —                                                                                |
-| `SeedModule`                  | сидер: наборы тестовых данных из `apps/api/seed/`, команды `seed*` (раздел 7.4)          | —                                                                                           | `users`, `profiles`, `organizations`, `activities` — только строки своих наборов |
+| Модуль                        | Отвечает за                                                                                                                    | Адреса                                                                                      | Пишет в таблицы                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `AuthModule`                  | регистрация, вход, токены, подтверждение почты, глобальный `AuthGuard`                                                         | `/v1/auth/*`                                                                                | `users`, `profiles` (при регистрации), `refresh_tokens`, `email_tokens`          |
+| `ProfileModule`               | свой профиль и тема                                                                                                            | `PATCH /v1/profile`                                                                         | `profiles`                                                                       |
+| `ActivitiesModule`            | создание событий, запись и отмена, закладки                                                                                    | `POST /v1/activities`, `PUT …/membership`, `PUT …/saved`                                    | `activities`, `participants`, `saved`, `photos` (привязка)                       |
+| `RoomsModule`                 | комната события: состав, сообщения, помощники, исключение                                                                      | `GET …/room`, `POST …/messages`, `PUT …/members/:userId/cohost`, `DELETE …/members/:userId` | `messages`, `exclusions`, `participants`, `saved`                                |
+| `PhotosModule`                | загрузка, подписанные ссылки, раздача файлов, уборка                                                                           | `POST /v1/photos`, `GET /v1/files/:id`                                                      | `photos`, файлы                                                                  |
+| `SnapshotModule`              | сборка снимка, только чтение                                                                                                   | `GET /v1/snapshot`                                                                          | —                                                                                |
+| `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard`                                       | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                                        |
+| `HealthModule`                | проверка живости сервера и базы                                                                                                | `GET /v1/health`                                                                            | —                                                                                |
+| `ReleasesModule`              | выпуски приложения из `RELEASES_DIR`: манифест обновлений по воздуху, текущий APK (7.5)                                        | `GET /v1/updates/manifest`, `GET /v1/app/version`                                           | — (файлы выпусков пишут скрипты на компьютере владельца)                         |
+| `LegalModule`                 | согласие на обработку персональных данных и политика обработки: открытые HTML-страницы с данными оператора из `OPERATOR_*` (5) | `GET /v1/legal/consent`, `GET /v1/legal/privacy`                                            | —                                                                                |
+| `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`                                             | —                                                                                           | —                                                                                |
+| `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                                                      | —                                                                                           | —                                                                                |
+| `SeedModule`                  | сидер: наборы тестовых данных из `apps/api/seed/`, команды `seed*` (раздел 7.4)                                                | —                                                                                           | `users`, `profiles`, `organizations`, `activities` — только строки своих наборов |
 
 Таблицу `organizations` пишет только сидер, адресов для неё нет. Справочник `groups` заполняет миграция `…_groups` (задача 6.3), и больше его не пишет никто.
 
@@ -293,8 +296,8 @@ sequenceDiagram
   participant API as AuthModule
   participant DB as PostgreSQL
   participant Mail as MailModule
-  App->>API: POST /v1/auth/sign-up {email, password, name, partner?}
-  API->>DB: одна транзакция: users, profiles, для партнёра — погасить промокод
+  App->>API: POST /v1/auth/sign-up {email, password, name, partner?, consentVersion}
+  API->>DB: одна транзакция: users с редакцией согласия, profiles, для партнёра — погасить промокод
   alt AUTH_REQUIRE_EMAIL_VERIFICATION=false
     API-->>App: токены
   else подтверждение включено
@@ -309,6 +312,13 @@ sequenceDiagram
 ```
 
 Код — `EmailVerificationService` (`src/auth/email-verification.service.ts`) и страница `src/auth/verify-page.ts`; промокод гасит `PartnerCodesService` (`src/admin/partner-codes.service.ts`).
+
+- **Согласие на обработку персональных данных** (152-ФЗ, задача 8.9) — первое, что проверяет `AuthService.signUp`, ещё до пароля и почты.
+  - `consentVersion` из запроса должна совпасть с `personalDataConsentVersion` из `packages/shared/src/api/legal.ts`. Иначе — 422 `UNICORE_CONSENT_REQUIRED`, аккаунт не создаётся. Поле в схеме необязательное, поэтому запрос без него получает понятный код, а не `UNICORE_INVALID_INPUT`.
+  - Редакция и время принятия записываются в `users.consent_version` и `consent_accepted_at`. У аккаунтов до 8.9 и у аккаунтов сидера эти поля пустые.
+  - Новый текст согласия — это новое значение `personalDataConsentVersion`: так видно, какой текст принял каждый.
+  - Тексты согласия и политики обработки — открытые страницы `GET /v1/legal/consent` и `GET /v1/legal/privacy` (`LegalModule`, `src/legal/`). Это HTML без входа, как страница ссылки из письма. ФИО, адрес оператора и почта для обращений берутся из `OPERATOR_*`, а не из репозитория: адрес физлица не должен лежать в git. Без этих переменных на страницах стоят заглушки, а сервер пишет предупреждение при старте.
+  - В приложении флажок согласия на экране регистрации по умолчанию снят, и без него запрос не уходит. Ссылки открывают обе страницы в браузере; в профиле тоже есть ссылки на оба документа.
 
 - Партнёр регистрируется с `partner: { company, code }`. В транзакции регистрации после строк `users` и `profiles` (профиль партнёра с компанией) `PartnerCodesService.redeem` гасит код одним запросом: `update partner_codes set used_at, used_by where code_hash = sha256(lower(trim(code))) and used_at is null and expires_at > now() returning`. Пустой результат — 422 `UNICORE_INVALID_CODE`, транзакция откатывается вместе с аккаунтом. Из двух одновременных регистраций с одним кодом вторая ждёт блокировку строки и после повторной проверки `used_at is null` не находит её. Код гасится после вставки пользователя, потому что на него ссылается `used_by`; поэтому при занятой почте (409 `UNICORE_EMAIL_TAKEN`) код остаётся непогашенным.
 - Токен ссылки — 32 случайных байта в base64url; в `email_tokens` — sha256, назначение `verify_email`, срок 24 часа. При регистрации он пишется в той же транзакции, что аккаунт и профиль (колбэк `inTransaction` у `UsersService.create`).
@@ -356,6 +366,8 @@ erDiagram
     text email UK "lower и trim"
     text password_hash "argon2id"
     timestamptz email_verified_at "null — не подтверждена"
+    text consent_version "редакция принятого согласия"
+    timestamptz consent_accepted_at
     timestamptz created_at
   }
   refresh_tokens {
@@ -674,24 +686,25 @@ sequenceDiagram
 
 Переменные проверяются zod-схемой при старте; без обязательной сервер не запускается и называет её.
 
-| Переменная                        | По умолчанию            | Назначение                                                                                                                                                                                          |
-| --------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                            | `3000`                  | порт HTTP                                                                                                                                                                                           |
-| `DATABASE_URL`                    | —                       | Postgres (`postgres://` или `postgresql://`); пустая или не заданная — PGlite в `PGLITE_DIR`. Для разработки — `docker-compose.dev.yml`                                                             |
-| `PGLITE_DIR`                      | `.local/pgdata`         | файлы PGlite для разработки, путь от текущего каталога (`apps/api` у скриптов `npm -w`); `memory://` — база в памяти, так в тестах                                                                  |
-| `JWT_SECRET`                      | обязательна             | подпись токенов доступа, не короче 32 символов                                                                                                                                                      |
-| `ACCESS_TTL`, `REFRESH_TTL`       | `15m`, `30d`            | сроки токенов: целое и `s`, `m`, `h` или `d`, без единицы — секунды; для проверки 7.7 — `ACCESS_TTL=60s`                                                                                            |
-| `FILES_SECRET`                    | обязательна             | подпись ссылок на фото, не короче 32 символов и не равна `JWT_SECRET`                                                                                                                               |
-| `PUBLIC_BASE_URL`                 | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
-| `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
-| `SEED_ACCOUNTS_DIR`               | `.local/unicore-seed`   | каталог файлов с паролями аккаунтов сидера (`<набор>.accounts.json`), путь от рабочего каталога; нужен только командам `seed` и `seed:refresh`                                                      |
-| `RELEASES_DIR`                    | `.local/releases`       | каталог выпусков приложения (раздел 7.5), путь от рабочего каталога; сервер его только читает, без него манифест отвечает 204, а `/v1/app/version` — `android: null`. На боевом — `/releases`       |
-| `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
-| `MAIL_TRANSPORT`                  | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
-| `SMTP_URL`, `MAIL_FROM`           | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
-| `CORS_ORIGINS`                    | `http://localhost:8081` | откуда разрешены запросы из браузера (Expo web, Playwright), через запятую; пустая — ниоткуда, так на боевом сервере                                                                                |
-| `TRUST_PROXY`                     | `false`                 | за Caddy — адрес прокси для Express `trust proxy` (`uniquelocal`, подсеть), чтобы лимиты считались по IP клиента; `true` отклоняется                                                                |
-| `LOG_LEVEL`                       | `info`                  | уровень pino                                                                                                                                                                                        |
+| Переменная                                            | По умолчанию            | Назначение                                                                                                                                                                                          |
+| ----------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                                | `3000`                  | порт HTTP                                                                                                                                                                                           |
+| `DATABASE_URL`                                        | —                       | Postgres (`postgres://` или `postgresql://`); пустая или не заданная — PGlite в `PGLITE_DIR`. Для разработки — `docker-compose.dev.yml`                                                             |
+| `PGLITE_DIR`                                          | `.local/pgdata`         | файлы PGlite для разработки, путь от текущего каталога (`apps/api` у скриптов `npm -w`); `memory://` — база в памяти, так в тестах                                                                  |
+| `JWT_SECRET`                                          | обязательна             | подпись токенов доступа, не короче 32 символов                                                                                                                                                      |
+| `ACCESS_TTL`, `REFRESH_TTL`                           | `15m`, `30d`            | сроки токенов: целое и `s`, `m`, `h` или `d`, без единицы — секунды; для проверки 7.7 — `ACCESS_TTL=60s`                                                                                            |
+| `FILES_SECRET`                                        | обязательна             | подпись ссылок на фото, не короче 32 символов и не равна `JWT_SECRET`                                                                                                                               |
+| `PUBLIC_BASE_URL`                                     | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
+| `PHOTOS_DIR`                                          | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
+| `SEED_ACCOUNTS_DIR`                                   | `.local/unicore-seed`   | каталог файлов с паролями аккаунтов сидера (`<набор>.accounts.json`), путь от рабочего каталога; нужен только командам `seed` и `seed:refresh`                                                      |
+| `RELEASES_DIR`                                        | `.local/releases`       | каталог выпусков приложения (раздел 7.5), путь от рабочего каталога; сервер его только читает, без него манифест отвечает 204, а `/v1/app/version` — `android: null`. На боевом — `/releases`       |
+| `AUTH_REQUIRE_EMAIL_VERIFICATION`                     | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
+| `MAIL_TRANSPORT`                                      | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
+| `SMTP_URL`, `MAIL_FROM`                               | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
+| `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_EMAIL` | —                       | оператор персональных данных в согласии и политике обработки: ФИО, адрес, почта для обращений (задача 8.9). Только в `.env` на сервере, не в репозитории; пустые — на страницах заглушки            |
+| `CORS_ORIGINS`                                        | `http://localhost:8081` | откуда разрешены запросы из браузера (Expo web, Playwright), через запятую; пустая — ниоткуда, так на боевом сервере                                                                                |
+| `TRUST_PROXY`                                         | `false`                 | за Caddy — адрес прокси для Express `trust proxy` (`uniquelocal`, подсеть), чтобы лимиты считались по IP клиента; `true` отклоняется                                                                |
+| `LOG_LEVEL`                                           | `info`                  | уровень pino                                                                                                                                                                                        |
 
 Шаблон — `apps/api/.env.example`; настоящие значения лежат только на сервере.
 
@@ -825,6 +838,9 @@ apps/api/
                         проверяются вручную, ответ — 204 или манифест байт в байт с expo-signature);
                         app-version.controller.ts — GET /v1/app/version; releases.service.ts — current.json и
                         android.json из RELEASES_DIR по схемам из @unicore/shared (раздел 7.5)
+    legal/              legal-documents.ts — тексты согласия и политики (черновик для юриста) и редакция политики;
+                        legal-page.ts — HTML-страница документа с экранированием; legal.service.ts — страницы
+                        с данными OPERATOR_*, собранные при старте; legal.controller.ts — GET /v1/legal/consent и /privacy
     cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest
                         из AppModule, строка «База: …», коды выхода 0/1/2; OfflineCommand — без приложения и базы);
                         admin.commands.ts; входные файлы admin-grant.ts, admin-revoke.ts; photos.commands.ts и

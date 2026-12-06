@@ -28,6 +28,7 @@ const apiErrorMessages = {
   UNICORE_INVALID_PHOTOS: 'Не удалось прикрепить фотографии — выбери их заново',
   UNICORE_INVALID_CODE: 'Промокод не подошёл — проверь его или запроси новый у администратора',
   UNICORE_WEAK_PASSWORD: 'Пароль должен содержать хотя бы 8 символов',
+  UNICORE_CONSENT_REQUIRED: 'Чтобы зарегистрироваться, дай согласие на обработку персональных данных',
   UNICORE_RATE_LIMIT: 'Слишком много попыток — подожди несколько минут',
   UNICORE_INTERNAL: unknownErrorMessage,
 } as const satisfies Record<ApiErrorCode, string>;

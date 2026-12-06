@@ -1,3 +1,4 @@
+import { personalDataConsentVersion as consentVersion } from '@unicore/shared';
 import { eq } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
 import { hashPartnerCode } from '../src/admin/partner-codes.service.js';
@@ -37,6 +38,7 @@ describe('/v1/auth', () => {
   describe('sign-up', () => {
     it('creates a student and answers 201 with a session for them', async () => {
       const response = await post('sign-up', {
+        consentVersion,
         email: ' New@Example.TEST ',
         password: 'correct horse',
         name: ' Аня ',
@@ -46,6 +48,9 @@ describe('/v1/auth', () => {
       const userId = decodeJwt(response.body.accessToken as string).sub as string;
       const [user] = await t.db.select().from(users).where(eq(users.id, userId));
       expect(user.email).toBe('new@example.test');
+      // The consent to the processing of personal data: its edition and when it was given.
+      expect(user.consentVersion).toBe(consentVersion);
+      expect(user.consentAcceptedAt).toBeInstanceOf(Date);
       const [profile] = await t.db.select().from(profiles).where(eq(profiles.id, userId));
       expect(profile).toMatchObject({ accountKind: 'student', name: 'Аня' });
 
@@ -56,8 +61,22 @@ describe('/v1/auth', () => {
       expect(t.mailbox.mails).toEqual([]);
     });
 
+    it('refuses sign-up without the consent or with an older edition: 422 UNICORE_CONSENT_REQUIRED, no account', async () => {
+      const account = { password: 'correct horse', name: 'Аня' };
+      const cases = {
+        'no-consent@example.test': {},
+        'old-consent@example.test': { consentVersion: '2000-01-01' },
+      };
+      for (const [email, consent] of Object.entries(cases)) {
+        const response = await post('sign-up', { ...account, ...consent, email }).expect(422);
+        expect(response.body.error.code).toBe('UNICORE_CONSENT_REQUIRED');
+        expect(await t.db.select().from(users).where(eq(users.email, email))).toEqual([]);
+      }
+    });
+
     it('rejects a short password: 422 UNICORE_WEAK_PASSWORD', async () => {
       const response = await post('sign-up', {
+        consentVersion,
         email: 'short@example.test',
         password: '1234567',
         name: 'Аня',
@@ -68,6 +87,7 @@ describe('/v1/auth', () => {
     it('rejects a taken email: 409 UNICORE_EMAIL_TAKEN', async () => {
       const user = await createUser(t.db);
       const response = await post('sign-up', {
+        consentVersion,
         email: user.email.toUpperCase(),
         password: 'correct horse',
         name: 'Боря',
@@ -78,6 +98,7 @@ describe('/v1/auth', () => {
     describe('with a partner code', () => {
       const partnerSignUp = (email: string, code: string) =>
         post('sign-up', {
+          consentVersion,
           email,
           password: 'correct horse',
           name: ' Боря ',

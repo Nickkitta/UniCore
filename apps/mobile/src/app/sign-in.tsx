@@ -7,6 +7,8 @@ import { useCampus } from '../state/CampusProvider';
 import { campusRepository, isMockMode } from '../services';
 import { useTheme } from '../theme';
 import { checkConnection } from '../services/connection';
+import { dataMode } from '../services/dataMode';
+import { ConsentCheckbox } from '../components/LegalLinks';
 
 export default function SignIn() {
   const { colors, panel } = useTheme();
@@ -17,6 +19,9 @@ export default function SignIn() {
   const [register, setRegister] = useState(false);
   const [partner, setPartner] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [consent, setConsent] = useState(false);
+  // The consent and the policy are pages of our server: only in the api mode
+  const consentRequired = register && dataMode === 'api';
   const touched = useRef(false);
   useEffect(() => {
     if (isMockMode) return;
@@ -55,6 +60,10 @@ export default function SignIn() {
     }
     if (!isMockMode && register && !name.trim()) {
       setError('Введи имя');
+      return;
+    }
+    if (consentRequired && !consent) {
+      setError('Отметь согласие на обработку персональных данных');
       return;
     }
     setError('');
@@ -237,6 +246,9 @@ export default function SignIn() {
                   }}
                 />
               </Row>
+            )}
+            {consentRequired && (
+              <ConsentCheckbox checked={consent} onChange={setConsent} disabled={busy} />
             )}
             <Button
               title={
