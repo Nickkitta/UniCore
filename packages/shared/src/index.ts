@@ -16,3 +16,4 @@ export * from './api/activities.ts';
 export * from './api/rooms.ts';
 export * from './api/photos.ts';
 export * from './api/admin.ts';
+export * from './api/releases.ts';

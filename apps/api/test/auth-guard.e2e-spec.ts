@@ -49,6 +49,10 @@ const expectedOpenRoutes = [
   'GET /v1/auth/verify',
   // A photo by a signed link: the signature stands for the token.
   `GET /v1/files/${routeParamValue}`,
+  // expo-updates in the APK asks without a token; the manifest is signed.
+  'GET /v1/updates/manifest',
+  // The update dialog; an outdated build may not be able to sign in.
+  'GET /v1/app/version',
   'GET /v1/test-auth/open',
 ];
 

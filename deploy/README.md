@@ -2,12 +2,13 @@
 
 Сервер API на одном VPS в docker compose. Задачи и проверки — этап 8 в [docs/backend-migration.md](../docs/backend-migration.md), устройство — раздел «Боевое окружение» в [docs/backend-architecture.md](../docs/backend-architecture.md).
 
-| Файл                      | Что это                                                                                    |
-| ------------------------- | ------------------------------------------------------------------------------------------ |
-| `docker-compose.prod.yml` | `caddy` (TLS, порты 80 и 443), `api`, `postgres`, `ops` (бэкап, проверки диска и здоровья) |
-| `Caddyfile`               | домен из `UNICORE_DOMAIN`, наружу только `/v1/*`                                           |
-| `.env.example`            | шаблон `deploy/.env` — настройки и секреты, которые лежат только на сервере                |
-| `ops/`                    | образ служебного контейнера: скрипты `backup`, `restore`, `heartbeat`                      |
+| Файл                      | Что это                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `docker-compose.prod.yml` | `caddy` (TLS, порты 80 и 443), `api`, `postgres`, `ops` (бэкап, проверки диска и здоровья)                |
+| `Caddyfile`               | домен из `UNICORE_DOMAIN`, наружу только `/v1/*` и файлы выпусков `/releases/assets/*`, `/releases/apk/*` |
+| `releases/`               | выпуски приложения (шаг 9): создаётся на сервере, пишут скрипты выпуска, в git не попадает                |
+| `.env.example`            | шаблон `deploy/.env` — настройки и секреты, которые лежат только на сервере                               |
+| `ops/`                    | образ служебного контейнера: скрипты `backup`, `restore`, `heartbeat`                                     |
 
 Наружу открыт только Caddy. `api` и `postgres` доступны лишь внутри сети compose, поэтому `X-Forwarded-For` приходит к `api` только от Caddy (`TRUST_PROXY=uniquelocal`). Не добавляйте им `ports`: Docker открывает опубликованные порты в обход `ufw`.
 
@@ -76,6 +77,7 @@ cp .env.example .env && chmod 600 .env
 openssl rand -hex 24   # POSTGRES_PASSWORD
 openssl rand -hex 32   # JWT_SECRET, ещё раз — FILES_SECRET, ещё раз — RESTIC_PASSWORD
 nano .env              # UNICORE_DOMAIN и секреты; почта и бэкапы — шаги 6 и 7
+mkdir -p releases      # выпуски приложения (шаг 9): без каталога compose не запустится
 
 docker compose up -d --build --wait
 docker compose ps      # caddy, api, postgres и ops — Up, у api и postgres — healthy
@@ -117,6 +119,7 @@ docker compose cp api:/app/apps/api/.local/unicore-seed ./unicore-seed   # па�
 ```bash
 docker compose exec ops backup                  # бэкап перед обновлением
 cd /opt/unicore && git pull && cd deploy
+mkdir -p releases                               # один раз, если сервер поднят до задачи 8.12
 docker compose up -d --build --wait             # миграции применятся при старте api
 docker image prune -f                           # старые образы занимают диск
 ```
@@ -193,9 +196,56 @@ docker compose up -d --build --wait
 - `docker compose stop ops` — через интервал и допуск heartbeat'а приходит оповещение о пропущенном ping'е, затем `docker compose start ops`;
 - `docker inspect -f '{{.HostConfig.LogConfig.Config}}' unicore-api-1` показывает `max-size:10m`.
 
-## 9. APK (задача 8.8)
+## 9. Выпуски приложения (задачи 8.8, 8.12)
 
-В `apps/mobile/eas.json` у профиля `preview`: `EXPO_PUBLIC_DATA_MODE=api` и `EXPO_PUBLIC_API_BASE_URL=https://<домен>`. Затем сборка из `apps/mobile`: `npx eas-cli@latest build --profile preview --platform android`.
+Приложение обновляется двумя путями (устройство — раздел 7.5 [архитектуры](../docs/backend-architecture.md)):
+
+- **по воздуху** — изменения JS-кода и картинок, без нового APK;
+- **новым APK** — изменения нативной части; приложение показывает окно «Доступна версия …» со списком изменений.
+
+Оба выпуска делаются с компьютера владельца, из корня репозитория. Файлы попадают в `/opt/unicore/deploy/releases` по SSH под `deploy` — тем же ключом, которым вы входите на сервер.
+
+**Один раз:**
+
+- Ключ подписи обновлений лежит в `%USERPROFILE%\.unicore\update-keys\private-key.pem`. Сохраните копию в менеджере паролей: без него обновления по воздуху не выпустить, а новый ключ — это новый APK для всех. В репозиторий и на сервер ключ не кладётся; в репозитории только сертификат `apps/mobile/certs/certificate.pem`.
+- Другой путь к ключу задаёт `UNICORE_UPDATES_KEY`; другой сервер — `UNICORE_RELEASES_SSH` (по умолчанию `deploy@api.unicore-app.ru`) и `UNICORE_RELEASES_DIR`.
+- Первое подключение по SSH спросит отпечаток сервера: выполните `ssh deploy@api.unicore-app.ru` вручную до первого выпуска.
+
+**Новый APK** — после изменений нативной части: библиотека с нативным кодом или её версия, SDK Expo, `app.json`, иконки, `apps/mobile/fingerprint.config.js`.
+
+```bash
+npm ci                                            # зависимости как в package-lock: от них зависит runtime version
+cd apps/mobile && npm run build:apk && cd ../..   # сборка EAS, versionCode растёт сам
+# changes.txt — что изменилось, по пункту на строку; добавьте запись и в apps/mobile/src/data/changelog.ts
+npm run release:apk -- --changes changes.txt      # последняя готовая сборка preview; --required — обязательное обновление
+```
+
+`release:apk` скачивает APK с EAS (ссылки EAS живут две недели) и сверяет runtime version сборки с компьютером. Затем загружает APK и `android.json` и проверяет `/v1/app/version` и ссылку на файл. С `--required` сборка становится минимальной: у старых — экран «Обновите приложение» без «Позже». `--build-id <id>` берёт другую сборку, `--dry-run` всё проверяет, но не загружает.
+
+**Обновление по воздуху** — всё остальное:
+
+```bash
+# закоммитьте изменения и добавьте запись в apps/mobile/src/data/changelog.ts — её покажет «Что нового»
+npm run release:ota -- --message "Исправлен чат"
+```
+
+`release:ota` отказывается выпускать незакоммиченный код. Ещё он откажет, если runtime version на компьютере не совпадает с текущим APK: значит, изменилась нативная часть, и нужен новый APK. Код собирается с `EXPO_PUBLIC_*` профиля `preview` из `eas.json`, а не из `.env`. Скрипт подписывает манифест, загружает файлы и проверяет через Caddy то, что получит телефон: манифест, подпись и каждый файл. Телефоны скачают обновление при следующем запуске. `--dry-run` собирает и подписывает без сервера.
+
+**Откат** — выпустите прежний код заново: `git checkout <коммит>`, `npm run release:ota -- --message "Откат …"`, затем `git checkout -`. Телефон берёт только обновление новее своего, поэтому удалить файл на сервере недостаточно.
+
+**Каталог на сервере** не входит в бэкап: обновления пересобираются из git, APK есть у владельца. Старые файлы можно удалять:
+
+- `apk/` — кроме текущего (`android.json`);
+- `updates/android/<runtime>/` — runtime version старых APK;
+- `assets/` — файлы, на которые не ссылается ни один `current.json`.
+
+**Проверка 8.12** — на телефоне в мобильной сети без VPN:
+
+- runtime version сборки на странице EAS совпадает с `npx expo-updates runtimeversion:resolve --platform android` из `apps/mobile`;
+- обновление с новым текстом и новой картинкой приходит после перезапуска, «Что нового» показывается один раз, в профиле — id обновления;
+- вторая сборка вызывает окно со списком изменений, а «Скачать» ставит APK поверх с сохранением входа;
+- с `--required` появляется экран «Обновите приложение»;
+- в авиарежиме приложение запускается без окон и зависаний.
 
 ## Перезагрузка VPS
 

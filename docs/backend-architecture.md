@@ -14,15 +14,20 @@ flowchart LR
   backup[("S3 другого провайдера<br/>бэкапы restic")]
   tracker["Tracker.ru"]
   tg["Telegram владельца"]
+  owner["Компьютер владельца<br/>release:ota, release:apk"]
   subgraph vps["VPS, docker compose"]
     caddy["Caddy<br/>TLS"]
     api["apps/api<br/>NestJS 12"]
     pg[("PostgreSQL")]
     files[("Каталог фото<br/>PHOTOS_DIR")]
+    releases[("Выпуски приложения<br/>deploy/releases")]
     ops["ops<br/>задания по расписанию"]
   end
-  user -- "HTTPS /v1/*" --> caddy
+  user -- "HTTPS /v1/*, /releases/*" --> caddy
   caddy --> api
+  owner -- "scp и ssh под deploy" --> releases
+  api -- "манифест, android.json" --> releases
+  caddy -- "файлы обновлений, APK" --> releases
   admin -- "admin:grant, seed" --> api
   api --> pg
   api --> files
@@ -39,7 +44,7 @@ flowchart LR
 
 - **Модульный монолит.** Один процесс Nest, модули по функциям. Микросервисы и очереди не нужны: 14 таблиц и около 17 адресов.
 - **Сервер — единственный источник правды.** Клиент не пишет в базу напрямую; все правила, которые раньше держали RLS и функции PL/pgSQL, живут в сервисах.
-- **Процесс без состояния.** Всё хранится в PostgreSQL и каталоге фото, поэтому перезапуск и обновление безопасны.
+- **Процесс без состояния.** Всё хранится в PostgreSQL и каталоге фото, поэтому перезапуск и обновление безопасны. Выпуски приложения — файлы, которые сервер только читает (раздел 7.5).
 - **Опрос вместо push.** Приложение, как и сейчас, перезагружает снимок раз в 15 секунд и после каждого изменения. WebSocket — после перехода (раздел 12).
 
 ## 2. Пакеты монорепозитория
@@ -84,6 +89,8 @@ packages/shared/src/
     rooms.ts       комната (EventRoom), сообщение, помощник
     photos.ts      ответ загрузки, параметры подписанной ссылки
     admin.ts       промокод партнёра
+    releases.ts    выпуски приложения: заголовки запроса обновления, файлы current.json и android.json,
+                   GET /v1/app/version, пути в RELEASES_DIR; ими пользуются и сервер, и скрипты выпуска
 ```
 
 Сервер проверяет этими схемами вход (`@Body({ schema })`), приложение — разбирает ими ответы в `httpRepository`. Изменение контракта — один коммит, который правит обе стороны. Типы, выведенные из схем ответа, совпадают с `Snapshot`, `Activity` и `EventRoom` из `models.ts` — это проверяют тесты типов пакета. Отличие одно: в событии из API нет `photoPaths`, поля Supabase.
@@ -110,6 +117,7 @@ flowchart TB
   mail["MailModule"]
   storage["StorageModule"]
   seed["SeedModule"]
+  releases["ReleasesModule"]
   auth --> mail
   auth --> admin
   snapshot --> photos
@@ -128,6 +136,7 @@ flowchart TB
 | `SnapshotModule`              | сборка снимка, только чтение                                                             | `GET /v1/snapshot`                                                                          | —                                                                                |
 | `AdminModule`                 | права администраторов (`admin:grant`, `admin:revoke`), промокоды партнёров, `AdminGuard` | `POST /v1/admin/partner-codes`                                                              | `admins`, `partner_codes`                                                        |
 | `HealthModule`                | проверка живости сервера и базы                                                          | `GET /v1/health`                                                                            | —                                                                                |
+| `ReleasesModule`              | выпуски приложения из `RELEASES_DIR`: манифест обновлений по воздуху, текущий APK (7.5)  | `GET /v1/updates/manifest`, `GET /v1/app/version`                                           | — (файлы выпусков пишут скрипты на компьютере владельца)                         |
 | `MailModule` (`@nestjs/mail`) | письма: в лог при разработке, SMTP в проде; настройка — `src/mail/mail.options.ts`       | —                                                                                           | —                                                                                |
 | `StorageModule`               | `put` / `get` / `delete` файлов: диск или память в тестах                                | —                                                                                           | —                                                                                |
 | `SeedModule`                  | сидер: наборы тестовых данных из `apps/api/seed/`, команды `seed*` (раздел 7.4)          | —                                                                                           | `users`, `profiles`, `organizations`, `activities` — только строки своих наборов |
@@ -613,6 +622,54 @@ flowchart LR
 - **`seed:refresh`** — то же, что `seed`, и ещё переносит `starts_at` событий набора на даты от `--start-date` (по умолчанию сегодня по Волгограду): `update … where id = … and seed_key = …`.
 - **`seed:preview`** проверяет набор и печатает события, не открывая базу. Поэтому он работает без `.env` и при запущенном сервере: `runCommand` не создаёт приложение для `OfflineCommand`, а `AppModule` импортирует только для команд с базой.
 
+### 7.5 Обновление приложения
+
+Задача 8.12. Установленный APK обновляется двумя путями:
+
+- **По воздуху** — новый JS-код и картинки без нового APK. `expo-updates` в APK при каждом холодном запуске спрашивает `GET /v1/updates/manifest` (протокол Expo Updates v1). Новое обновление скачивается в фоне и включается при следующем запуске или сразу — по кнопке «Перезапустить» на плашке.
+- **Новым APK** — когда меняется нативная часть. Приложение спрашивает `GET /v1/app/version` при запуске и при возврате из фона (не чаще раза в 30 минут):
+  - `versionCode` ниже текущего — окно «Доступна версия …» со списком изменений и кнопкой «Позже» (до следующего запуска);
+  - ниже `minVersionCode` — экран «Обновите приложение» без «Позже».
+
+  «Скачать» открывает APK в браузере, Android ставит его поверх, и вход сохраняется: ключ подписи EAS тот же, а `versionCode` растёт с каждой сборкой (`autoIncrement`, `appVersionSource: remote`).
+
+```mermaid
+sequenceDiagram
+  participant owner as Компьютер владельца
+  participant releases as deploy/releases
+  participant caddy as Caddy
+  participant api as api
+  participant app as Приложение
+  owner->>owner: release:ota — expo export, манифест, подпись ключом
+  owner->>releases: scp файлов, затем mv current.json
+  app->>caddy: GET /v1/updates/manifest с runtime version и id текущего кода
+  caddy->>api: прокси
+  api->>releases: читает current.json своей runtime version
+  api-->>app: 200 манифест и expo-signature, или 204
+  app->>caddy: GET /releases/assets/… — файлы, которых у телефона нет
+  caddy->>releases: file_server
+  app->>app: проверяет подпись и хеши, новый код — со следующего запуска
+```
+
+- **Совместимость.** Обновление приходит только APK с той же runtime version. Политика `fingerprint` считает её хешем нативной части: зависимости с нативным кодом и их версии, `app.json` и файлы, на которые он ссылается. `apps/mobile/fingerprint.config.js` повторяет пресет `balanced` и вдобавок исключает npm-скрипты: иначе правка `lint` отрезала бы выданные APK от обновлений. Нового APK требуют библиотека с нативным кодом, SDK Expo, `app.json`, иконки и сам `fingerprint.config.js`. Содержимое сертификата в хеш не входит, поэтому новый сертификат — только под новым именем файла.
+- **Подпись.** Закрытый ключ лежит на компьютере владельца (`%USERPROFILE%\.unicore\update-keys`, копия — в менеджере паролей). Сертификат `apps/mobile/certs/certificate.pem` встроен в APK (`updates.codeSigningCertificate`). Скрипт подписывает манифест RSA-SHA256 при выпуске; сервер хранит строку манифеста с подписью и отдаёт их байт в байт. Манифест с чужой подписью приложение отвергает, поэтому даже взломанный сервер не разошлёт свой код. Потерянный ключ — новый APK с новым сертификатом для всех.
+- **Каталог выпусков** — `deploy/releases` на сервере. Он смонтирован только для чтения: в `api` как `/releases` (`RELEASES_DIR`), в Caddy как `/srv/releases`.
+
+  ```text
+  assets/<sha256-base64url>.<ext>                 файлы обновлений, общие для всех выпусков → /releases/assets/*
+  apk/unicore-<version>-<versionCode>.apk          APK → /releases/apk/*
+  android.json                                     текущий APK: versionCode, minVersionCode, runtime version, изменения
+  updates/android/<runtime>/current.json           текущее обновление: манифест строкой и подпись
+  updates/android/<runtime>/history/…              копии прежних выпусков
+  ```
+
+  Сервер читает только `current.json` и `android.json`, базы нет. Файлы отдаёт Caddy: так работает докачка по Range, а перезапуск `api` не обрывает скачивание. Скрипт сначала кладёт файлы, затем заменяет `current.json` или `android.json` одним `mv`: читатель видит старый файл или новый, а все файлы нового манифеста уже на месте. В restic каталог не входит: обновление пересобирается из git, APK хранятся у владельца, а телефоны без каталога продолжают работать на своём коде.
+
+- **Какое обновление новее** — решает `createdAt` манифеста. Телефон берёт обновление, только если оно новее запущенного; у кода, встроенного в APK, это время сборки. Поэтому откат — повторный выпуск предыдущего коммита, а `release:ota` сверяет часы компьютера с сервером.
+- **Скрипты выпуска** (`apps/mobile/scripts/release/`, команды `npm run release:ota` и `release:apk` из корня) работают на компьютере владельца, а не командой сервера: экспорту нужны исходники приложения, а ключ не должен попадать на сервер. `release:ota` экспортирует код с `EXPO_PUBLIC_*` профиля `preview` из `eas.json` (не из `.env`) и отказывается выпускать незакоммиченный код или обновление для runtime version, которой нет у текущего APK. После загрузки он проверяет, что телефон получит: манифест через Caddy, подпись и хеш каждого файла. `release:apk` берёт готовую сборку EAS (её ссылки живут две недели), сверяет её runtime version с компьютером и проверяет ссылку на APK.
+- **Без EAS Update.** CDN Expo может не открываться из российских мобильных сетей (решение владельца 06.12.2026). EAS только собирает APK.
+- **Будущая production-сборка** с тем же `updates.url` и той же runtime version получила бы обновления preview. До неё нужен свой канал (`updates.requestHeaders` с `expo-channel-name` и папка на сервере) или свой адрес.
+
 ## 8. Конфигурация
 
 Переменные проверяются zod-схемой при старте; без обязательной сервер не запускается и называет её.
@@ -628,6 +685,7 @@ flowchart LR
 | `PUBLIC_BASE_URL`                 | `http://localhost:3000` | адрес в ссылках на фото и в письмах                                                                                                                                                                 |
 | `PHOTOS_DIR`                      | `.local/photos`         | каталог файлов, путь от рабочего каталога; сервер создаёт его при старте и без него не стартует                                                                                                     |
 | `SEED_ACCOUNTS_DIR`               | `.local/unicore-seed`   | каталог файлов с паролями аккаунтов сидера (`<набор>.accounts.json`), путь от рабочего каталога; нужен только командам `seed` и `seed:refresh`                                                      |
+| `RELEASES_DIR`                    | `.local/releases`       | каталог выпусков приложения (раздел 7.5), путь от рабочего каталога; сервер его только читает, без него манифест отвечает 204, а `/v1/app/version` — `android: null`. На боевом — `/releases`       |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `false`                 | вход только после подтверждения почты                                                                                                                                                               |
 | `MAIL_TRANSPORT`                  | `console`               | `console` — письма в лог (разработка), `smtp` — отправка через `SMTP_URL`                                                                                                                           |
 | `SMTP_URL`, `MAIL_FROM`           | —                       | обязательны при `MAIL_TRANSPORT=smtp`: `smtp://user:password@host:587` или `smtps://…`; отправитель `Имя <адрес>`. Пустые — не заданы; при `console` отправитель — `UniCore <no-reply@example.com>` |
@@ -641,12 +699,12 @@ flowchart LR
 
 Один VPS в России с docker compose: [deploy/docker-compose.prod.yml](../deploy/docker-compose.prod.yml). Пошаговая инструкция — [deploy/README.md](../deploy/README.md). Настройки и секреты лежат в `deploy/.env` только на сервере, шаблон — `deploy/.env.example`; переменные сервера из таблицы выше compose задаёт сам или берёт из этого файла.
 
-| Сервис     | Образ                                 | Наружу           | Тома                                       | Назначение                                                                                   |
-| ---------- | ------------------------------------- | ---------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `caddy`    | `caddy:2`                             | 80, 443, 443/udp | `caddy_data` (сертификаты), `caddy_config` | TLS от Let's Encrypt для `UNICORE_DOMAIN`, HTTP→HTTPS, наружу только `/v1/*`, сжатие ответов |
-| `api`      | `apps/api/Dockerfile`                 | —                | `photos` (`PHOTOS_DIR`)                    | сервер; миграции при старте; healthcheck — `/v1/health` из Dockerfile                        |
-| `postgres` | `postgres:18`                         | —                | `pgdata`                                   | база                                                                                         |
-| `ops`      | `deploy/ops/` на `postgres:18-alpine` | —                | `photos`, `restic_cache`, `ops_state`      | busybox `crond`: бэкап и heartbeat; `restore`                                                |
+| Сервис     | Образ                                 | Наружу           | Тома                                                                   | Назначение                                                                                                                                            |
+| ---------- | ------------------------------------- | ---------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `caddy`    | `caddy:2`                             | 80, 443, 443/udp | `caddy_data` (сертификаты), `caddy_config`, `deploy/releases` (чтение) | TLS от Let's Encrypt для `UNICORE_DOMAIN`, HTTP→HTTPS, наружу только `/v1/*` и файлы выпусков `/releases/assets/*`, `/releases/apk/*`; сжатие ответов |
+| `api`      | `apps/api/Dockerfile`                 | —                | `photos` (`PHOTOS_DIR`), `deploy/releases` (`RELEASES_DIR`, чтение)    | сервер; миграции при старте; healthcheck — `/v1/health` из Dockerfile                                                                                 |
+| `postgres` | `postgres:18`                         | —                | `pgdata`                                                               | база                                                                                                                                                  |
+| `ops`      | `deploy/ops/` на `postgres:18-alpine` | —                | `photos`, `restic_cache`, `ops_state`                                  | busybox `crond`: бэкап и heartbeat; `restore`                                                                                                         |
 
 - **IP клиента.** Опубликован только Caddy. Caddy заменяет `X-Forwarded-For` клиента его адресом, а `api` принимает заголовок только из сети Docker (`TRUST_PROXY=uniquelocal`). Подделать IP для лимитов входа нельзя: порт `api` снаружи закрыт. У домена только запись A: по IPv6 Docker передавал бы соединение через свой прокси, и Caddy видел бы адрес Docker.
 - **Без CORS:** `CORS_ORIGINS` пустой — web-версии на сервере нет, приложению CORS не нужен.
@@ -664,6 +722,7 @@ flowchart LR
 - **Оповещения** шлёт Tracker.ru (российский сервис, бесплатный тариф) в Telegram и вторым каналом на почту или в MAX. Он сам раз в 5 минут запрашивает `https://<домен>/v1/health`, поэтому упавший `api`, недоступная база (503) и упавший VPS видны одинаково. Heartbeat от `ops` пропадает, если переполнен диск, бэкап упал или не запускался больше суток или остановлен сам `ops`. Без `HEARTBEAT_URL` проверка выполняется, но никуда не сообщает. Ping — пустой `GET`, персональных данных в нём нет. Healthchecks.io не подходит: с 2022 года он отклоняет ping'и с российских IP.
 - **Бэкапы** — репозиторий restic в S3 другого провайдера, зашифрован `RESTIC_PASSWORD`, который хранится и вне сервера. Восстановление: `up -d --wait postgres`, затем `run --rm --no-deps ops restore`, затем `up -d --wait`. Без `--no-deps` `run` запустил бы `api`.
 - **Обновление:** `git pull` и `docker compose up -d --build --wait`; миграции применяются при старте `api`.
+- **Выпуски приложения** — каталог `deploy/releases`, bind-mount только для чтения в `api` и Caddy. Его пишут скрипты выпуска с компьютера владельца по SSH под `deploy` (раздел 7.5). Каталог создаётся до `up`: без него compose не запускается (`create_host_path: false`), иначе Docker создал бы его от root и скрипты не смогли бы в него писать.
 - **Скрипты и `crontab`** хранятся с LF (`.gitattributes`); Dockerfile `ops` вдобавок срезает `\r`, чтобы образ собирался и из копии на Windows.
 
 ## 9. Логи и безопасность
@@ -693,9 +752,12 @@ flowchart LR
 | HTTP                | контракт, коды ошибок, guards, лимиты — через supertest | Vitest, `createTestApp()` с PGlite                           |
 | конкурентность      | `SELECT … FOR UPDATE` при 20 параллельных записях       | Vitest на настоящем Postgres, если задан `TEST_DATABASE_URL` |
 | клиент              | `apiClient` и `httpRepository` с подменённым `fetch`    | Vitest в `apps/mobile`                                       |
+| выпуски             | манифест обновления, подпись, решение об окне APK       | Vitest в `apps/mobile` и `test/releases.e2e-spec.ts`         |
 | браузерные сценарии | интерфейс против подменённых ответов нового API         | Playwright                                                   |
 
-`createTestApp()` держит почту и файлы приложения в памяти: письма — в `mailbox`, файлы — в `files` (`MemoryFileStorage` вместо `FileStorage` на диске). Диск проверяют тесты `DiskFileStorage` во временном каталоге и `test/storage.e2e-spec.ts`.
+`createTestApp()` держит почту и файлы приложения в памяти: письма — в `mailbox`, файлы — в `files` (`MemoryFileStorage` вместо `FileStorage` на диске). Диск проверяют тесты `DiskFileStorage` во временном каталоге и `test/storage.e2e-spec.ts`. Выпуски приложения тесты читают из своего временного `RELEASES_DIR`.
+
+Обновления по воздуху и окно APK проверить в тестах до конца нельзя: `expo-updates` работает только в установленном APK. Тесты проверяют части: сервер отдаёт манифест байт в байт с подписью; манифест из вывода `expo export` (`tests/releaseManifest.test.mjs`) проверяется сертификатом; логику окон — `decideAppUpdate`. Остальное — проверка на телефоне в задаче 8.12. В Expo Go, dev-сборке и на web `AppUpdates` ничего не делает, поэтому браузерные сценарии не видят запросов к `/v1/app/version`.
 
 Сценарии `tests/database.test.ts` (проверки Supabase) повторены на HTTP под теми же именами: `test/database-scenarios.e2e-spec.ts` и `test/moderation.e2e-spec.ts`; список соответствия — в заметке к этапу 4 плана миграции. Корневой тест уходит на этапе 9 вместе с Supabase.
 
@@ -759,6 +821,10 @@ apps/api/
                         от функциональных модулей); admin.controller.ts — POST /v1/admin/partner-codes
     mail/               mail.options.ts — транспорт @nestjs/mail из MAIL_TRANSPORT: SMTP или лог
     health/
+    releases/           updates.controller.ts — GET /v1/updates/manifest (протокол Expo Updates v1: заголовки
+                        проверяются вручную, ответ — 204 или манифест байт в байт с expo-signature);
+                        app-version.controller.ts — GET /v1/app/version; releases.service.ts — current.json и
+                        android.json из RELEASES_DIR по схемам из @unicore/shared (раздел 7.5)
     cli/                команды сервера без HTTP: cli.ts — Command и runCommand (разбор аргументов, контекст Nest
                         из AppModule, строка «База: …», коды выхода 0/1/2; OfflineCommand — без приложения и базы);
                         admin.commands.ts; входные файлы admin-grant.ts, admin-revoke.ts; photos.commands.ts и

@@ -1,0 +1,17 @@
+import type { ChangelogEntry } from '../services/changelog';
+
+/**
+ * «Что нового» after an update: the app shows the entries newer than the last one seen, once.
+ * Before a release (`npm run release:ota`, `npm run release:apk`) add an entry with the next id
+ * on top, in the words of the people who use the app. A fresh install shows nothing.
+ */
+export const changelog: ChangelogEntry[] = [
+  {
+    id: 1,
+    date: '2026-12-06',
+    changes: [
+      'Приложение обновляется само: новая версия скачивается в фоне и включается после перезапуска',
+      'Когда нужна новая сборка, приложение покажет, что изменилось, и даст ссылку на APK',
+    ],
+  },
+];

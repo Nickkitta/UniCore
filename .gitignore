@@ -29,6 +29,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+# The public certificate of update signing goes into the APK; its private key never enters the repository.
+!/apps/mobile/certs/certificate.pem
 
 # local env files
 .env
@@ -44,6 +46,9 @@ preview/
 /apps/mobile/public/connect.html
 /apps/mobile/public/expo-qr.png
 .idea/
+
+# app releases on the server, written by the release scripts (deploy/README.md)
+/deploy/releases/
 
 # generated native folders
 /apps/mobile/ios

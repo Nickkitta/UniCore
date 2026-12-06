@@ -2,6 +2,7 @@
 # redirected to HTTPS. Caddy replaces any X-Forwarded-For of the client with the client's address,
 # and the api trusts it from the Docker network only (TRUST_PROXY=uniquelocal).
 # No access log: photo links carry their signature in the query.
+# The app releases (task 8.12) are files of deploy/releases, mounted read-only at /srv/releases.
 {$UNICORE_DOMAIN} {
 	# The snapshot is JSON, so a phone downloads less; photos are JPEG and are sent as they are.
 	encode zstd gzip
@@ -10,7 +11,28 @@
 		reverse_proxy api:3000
 	}
 
-	# Only the API is served.
+	# The files of over-the-air updates (the manifest comes from the api), named by their hash:
+	# they never change. Served here, not by the api: file_server keeps serving while the api
+	# restarts and answers Range requests.
+	handle /releases/assets/* {
+		root * /srv
+		# Hermes bytecode has no type of its own; as JavaScript, encode compresses it.
+		@bytecode path *.hbc
+		header @bytecode Content-Type application/javascript
+		header Cache-Control "public, max-age=31536000, immutable"
+		header X-Content-Type-Options nosniff
+		file_server
+	}
+
+	# The APK for "Скачать" in the update dialog; Range lets a broken download resume.
+	handle /releases/apk/* {
+		root * /srv
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition attachment
+		file_server
+	}
+
+	# Only the API and the release files are served.
 	handle {
 		respond 404
 	}

@@ -4,6 +4,9 @@
     "slug": "unicore",
     "scheme": "unicore",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -50,6 +53,14 @@
         "projectId": "bd629fbe-eb7e-4b4f-a954-cd5985700216"
       }
     },
-    "owner": "ilyapetuchov0"
+    "owner": "ilyapetuchov0",
+    "updates": {
+      "url": "https://api.unicore-app.ru/v1/updates/manifest",
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    }
   }
 }

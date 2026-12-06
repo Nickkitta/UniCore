@@ -40,6 +40,10 @@ Run from the repository root:
 npm ci          # install all workspaces; there is a single package-lock.json at the root
 npm start       # start the app (forwards to apps/mobile)
 npm run check   # typecheck, lint and tests in every workspace, plus the Supabase tests
+
+# app releases, from the owner's machine (signing key, SSH as deploy): deploy/README.md, step 9
+npm run release:ota -- --message "…"           # over-the-air update of the JS code and assets
+npm run release:apk -- --changes changes.txt   # the latest finished EAS preview build as the current APK
 ```
 
 Run `npm run check` from the repository root before declaring any task done.
@@ -106,10 +110,11 @@ docker compose -f apps/api/docker-compose.yml up -d --build --wait
 
 ## Production server (`deploy/`)
 
-`deploy/docker-compose.prod.yml` runs the production VPS: `caddy` (TLS, the only published service), `api`, `postgres` and `ops` (busybox crond with the nightly restic backup and a heartbeat to Tracker.ru sent only while the disks have room and the last backup is fresh, and `restore`; scripts in `deploy/ops/`; Tracker.ru also checks `/v1/health` from outside — Healthchecks.io blocks Russian IPs). The steps are in `deploy/README.md`; the design is "Боевое окружение" in `docs/backend-architecture.md`.
+`deploy/docker-compose.prod.yml` runs the production VPS: `caddy` (TLS, the only published service; it also serves the app release files under `/releases/assets/*` and `/releases/apk/*`), `api`, `postgres` and `ops` (busybox crond with the nightly restic backup and a heartbeat to Tracker.ru sent only while the disks have room and the last backup is fresh, and `restore`; scripts in `deploy/ops/`; Tracker.ru also checks `/v1/health` from outside — Healthchecks.io blocks Russian IPs). The steps are in `deploy/README.md`; the design is "Боевое окружение" in `docs/backend-architecture.md`.
 
 - Settings and secrets live in `deploy/.env` on the server only; a new variable goes to `deploy/.env.example` and the compose file. Never publish ports of `api` or `postgres`: the api trusts `X-Forwarded-For` from the Docker network (`TRUST_PROXY=uniquelocal`).
 - Shell scripts and the crontab must stay LF (`.gitattributes`). Check a change of the stack in a separate compose project (`-p`, `UNICORE_DOMAIN=localhost`, own `HTTP_PORT`/`HTTPS_PORT`, a local `RESTIC_REPOSITORY`) and remove it afterwards.
+- `deploy/releases` (gitignored, created on the server before `up`) holds the app releases: the release scripts write it over SSH, `api` (`RELEASES_DIR`) and Caddy mount it read-only. It is not backed up: updates are rebuilt from git.
 
 ## Backend migration (in progress)
 
@@ -119,4 +124,5 @@ The project is moving from Supabase to its own TypeScript server in a monorepo (
 
 - If `apps/mobile/ios/` and `apps/mobile/android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `apps/mobile/app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
+- The installed APK updates over the air from our own server (`expo-updates`, design in section 7.5 of `docs/backend-architecture.md`). An update reaches only the APKs with the same runtime version, the fingerprint of the native side. A new APK is needed after changing a dependency with native code or its version, the Expo SDK, `app.json`, a file `app.json` points to, or `apps/mobile/fingerprint.config.js`; say so when a change needs one. Never replace `apps/mobile/certs/certificate.pem` in place (a new certificate gets a new file name), and never put the private signing key into the repository or onto the server. Add an entry to `apps/mobile/src/data/changelog.ts` for a release people will notice.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md

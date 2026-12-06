@@ -33,6 +33,16 @@ services:
       # The certificates and the ACME account: lost, they are issued again, within the rate limits.
       - caddy_data:/data
       - caddy_config:/config
+      # The release files under /releases/assets and /releases/apk (deploy/Caddyfile).
+      - &releases
+        type: bind
+        source: ./releases
+        target: /srv/releases
+        read_only: true
+        # Missing, it is an error: Docker would create it owned by root, and the release scripts
+        # upload as deploy (deploy/README.md creates it).
+        bind:
+          create_host_path: false
 
   api:
     build:
@@ -56,9 +66,13 @@ services:
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The release scripts write it over SSH; the api only reads the manifests and android.json.
+      RELEASES_DIR: /releases
     volumes:
       # PHOTOS_DIR, .local/photos by default.
       - photos:/app/apps/api/.local/photos
+      - <<: *releases
+        target: /releases
     depends_on:
       postgres:
         condition: service_healthy

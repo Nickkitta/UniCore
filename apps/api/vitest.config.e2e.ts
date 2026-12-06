@@ -24,6 +24,8 @@ export default defineConfig({
       PHOTOS_DIR: path.join(tmpdir(), 'unicore-api-e2e-photos'),
       // The same for the passwords of seeded accounts.
       SEED_ACCOUNTS_DIR: path.join(tmpdir(), 'unicore-api-e2e-seed'),
+      // Never a developer's .local/releases; releases.e2e-spec.ts sets a folder of its own.
+      RELEASES_DIR: path.join(tmpdir(), 'unicore-api-e2e-releases'),
       // Keeps the output clean; logging.e2e-spec.ts reads the log through its own stream.
       LOG_LEVEL: 'silent',
     },

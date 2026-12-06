@@ -77,6 +77,9 @@ const envObject = z.object({
   PHOTOS_DIR: z.string().min(1).default('.local/photos'),
   // The passwords of seeded accounts (`npm -w apps/api run seed`), relative like PHOTOS_DIR.
   SEED_ACCOUNTS_DIR: z.string().min(1).default('.local/unicore-seed'),
+  // The app releases (over-the-air updates, APK), relative like PHOTOS_DIR; the server only
+  // reads it and works without it. In production a read-only mount, written by release scripts.
+  RELEASES_DIR: z.string().min(1).default('.local/releases'),
   // pino level; the e2e tests run with `silent`.
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Sign-in only after the link from the confirmation email has been opened.

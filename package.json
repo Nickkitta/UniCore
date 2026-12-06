@@ -12,7 +12,9 @@
     "test:supabase": "vitest run",
     "seed": "node scripts/seed.mjs",
     "seed:preview": "node scripts/seed.mjs --dry-run",
-    "seed:refresh": "node scripts/seed.mjs --refresh-dates"
+    "seed:refresh": "node scripts/seed.mjs --refresh-dates",
+    "release:ota": "node apps/mobile/scripts/release/release-ota.mjs",
+    "release:apk": "node apps/mobile/scripts/release/release-apk.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",

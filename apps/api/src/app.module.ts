@@ -15,6 +15,7 @@ import { HealthModule } from './health/health.module.js';
 import { mailOptions } from './mail/mail.options.js';
 import { PhotosModule } from './photos/photos.module.js';
 import { ProfileModule } from './profile/profile.module.js';
+import { ReleasesModule } from './releases/releases.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { SeedModule } from './seed/seed.module.js';
 import { SnapshotModule } from './snapshot/snapshot.module.js';
@@ -58,6 +59,8 @@ import { StorageModule } from './storage/storage.module.js';
     SnapshotModule,
     RoomsModule,
     PhotosModule,
+    // No database: reads the files of RELEASES_DIR.
+    ReleasesModule,
     // No routes: the seed commands call it.
     SeedModule,
   ],

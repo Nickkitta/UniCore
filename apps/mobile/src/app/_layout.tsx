@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { CampusProvider, useCampus } from '../state/CampusProvider';
 import { ThemeProvider, useTheme } from '../theme';
 import { AppKeyboardProvider } from '../components/KeyboardLayout';
+import { AppUpdates } from '../components/AppUpdates';
 
 function Routes() {
   const { state } = useCampus();
@@ -40,6 +41,8 @@ function App() {
       <CampusProvider>
         <Routes />
       </CampusProvider>
+      {/* Outside CampusProvider: works before sign-in and when the snapshot fails to load. */}
+      <AppUpdates />
     </View>
   );
 }
