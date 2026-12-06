@@ -31,7 +31,6 @@ export type Activity = {
   featured?: boolean;
   priceRub?: number;
   coordinates?: GeoPoint | null;
-  photoPaths?: string[];
   photoUrls?: string[];
   organizationId?: string | null;
   organizationName?: string | null;

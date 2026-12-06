@@ -27,7 +27,7 @@ import { Button, Row, Txt } from './ui';
  * builds, and the APK check has no meaning on web (where `isEnabled` is true all the same).
  */
 const updatesActive = Updates.isEnabled && Platform.OS === 'android';
-/** The APK check asks the server: not in the mock and supabase modes. */
+/** The APK check asks the server: not in the mock mode. */
 const versionCheckActive = updatesActive && dataMode === 'api';
 /** On return from the background; the cold start is checked by expo-updates itself. */
 const foregroundCheckIntervalMs = 30 * 60 * 1000;

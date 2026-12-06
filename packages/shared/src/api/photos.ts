@@ -6,7 +6,7 @@ export const photoUploadField = 'file';
 /** At most this many photos on an event (`photoIds`); more is 422 UNICORE_INVALID_PHOTOS. */
 export const maxPhotosPerEvent = 5;
 
-/** The largest photo, 5 MiB: as the Supabase bucket allowed. Over it: 413 UNICORE_FILE_TOO_LARGE. */
+/** The largest photo, 5 MiB. Over it: 413 UNICORE_FILE_TOO_LARGE. */
 export const maxPhotoBytes = 5 * 1024 * 1024;
 
 /**

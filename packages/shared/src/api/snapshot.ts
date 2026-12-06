@@ -13,7 +13,7 @@ export const organizationSchema = z.object({
   description: z.string(),
 });
 
-/** An activity in the feed. Unlike Activity in models.ts it has no Supabase `photoPaths`. */
+/** An activity in the feed: Activity in models.ts. */
 export const activitySchema = z.object({
   partnerBadge: z.string().nullable().optional(),
   companyAbout: z.string().nullable().optional(),

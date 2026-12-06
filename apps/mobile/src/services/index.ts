@@ -6,20 +6,16 @@ import { createMockRepository } from './mockRepository';
 // Metro takes photoFile.web.ts and sessionStore.web.ts on web
 import { photoFile } from './photoFile';
 import { sessionStore } from './sessionStore';
-import { supabase } from './supabaseClient';
-import { createSupabaseRepository } from './supabaseRepository';
 
 export const isMockMode = dataMode === 'mock';
 
 function createRepository(): CampusRepository {
   switch (dataMode) {
     case 'api':
+      // Without a server address requests fail: never a silent switch to the example data
       return createHttpRepository({ client: createApiClient({ sessionStore }), photoFile });
     case 'mock':
       return createMockRepository();
-    case 'supabase':
-      // Missing configuration never silently signs users into fake data
-      return createSupabaseRepository(supabase);
   }
 }
 

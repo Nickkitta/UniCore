@@ -5,7 +5,7 @@ export const unknownErrorMessage = 'Не удалось выполнить де�
 
 // Russian texts for the error codes of the API; the client shows them by code.
 // `satisfies` makes a new code in api/errors.ts fail the typecheck until it gets a text.
-const apiErrorMessages = {
+export const errorMessages = {
   UNICORE_AUTH_REQUIRED: 'Войди в аккаунт ещё раз',
   UNICORE_INVALID_CREDENTIALS: 'Неверная почта или пароль',
   UNICORE_ROOM_DENIED: 'Чат доступен только организатору и участникам встречи',
@@ -33,11 +33,5 @@ const apiErrorMessages = {
   UNICORE_RATE_LIMIT: 'Слишком много попыток — подожди несколько минут',
   UNICORE_INTERNAL: unknownErrorMessage,
 } as const satisfies Record<ApiErrorCode, string>;
-
-export const errorMessages = {
-  ...apiErrorMessages,
-  // Raised only by the Supabase SQL functions; goes away with them in stage 9.
-  UNICORE_PROFILE_REQUIRED: 'Обнови страницу и заполни профиль',
-} as const;
 
 export type ErrorCode = keyof typeof errorMessages;

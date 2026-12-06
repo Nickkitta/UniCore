@@ -97,32 +97,13 @@ describe('checkApiConnection', () => {
 });
 
 describe('checkConnection', () => {
-  /** connection.ts as the app gets it with this EXPO_PUBLIC_DATA_MODE. */
-  async function connection(mode: string) {
-    vi.stubEnv('EXPO_PUBLIC_DATA_MODE', mode);
+  it('checks /v1/health at EXPO_PUBLIC_API_BASE_URL', async () => {
     vi.stubEnv('EXPO_PUBLIC_API_BASE_URL', baseUrl);
-    vi.stubEnv('EXPO_PUBLIC_SUPABASE_URL', 'https://project.supabase.co');
-    vi.stubEnv('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_test');
     vi.resetModules();
-    return import('../src/services/connection');
-  }
-
-  it('checks /v1/health in the api mode', async () => {
     const fetch = vi.fn(async () => json(200, { ok: true }));
     vi.stubGlobal('fetch', fetch);
-    const { checkConnection } = await connection('api');
+    const { checkConnection } = await import('../src/services/connection');
     expect(await checkConnection()).toMatch(/^Сервер доступен · \d+ мс$/);
     expect(fetch).toHaveBeenCalledWith(`${baseUrl}/v1/health`, expect.any(Object));
-  });
-
-  it('checks the Supabase sign-in service, through the gateway, in the supabase mode', async () => {
-    const fetch = vi.fn(async () => json(200, { external: {} }));
-    vi.stubGlobal('fetch', fetch);
-    const { checkConnection } = await connection('supabase');
-    expect(await checkConnection()).toMatch(/^Сервис входа доступен · \d+ мс$/);
-    expect(fetch).toHaveBeenCalledWith(`${baseUrl}/auth/v1/settings`, {
-      headers: { apikey: 'sb_publishable_test' },
-      signal: expect.any(AbortSignal),
-    });
   });
 });

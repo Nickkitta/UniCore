@@ -60,7 +60,6 @@ export function isSnapshot(value: unknown): value is Snapshot {
           (Number.isInteger(a.priceRub) &&
             (a.priceRub as number) >= 0 &&
             (a.priceRub as number) <= 1000000)) &&
-        (a.photoPaths === undefined || (strings(a.photoPaths) && a.photoPaths.length <= 5)) &&
         (a.photoUrls === undefined || (strings(a.photoUrls) && a.photoUrls.length <= 5)) &&
         (a.coordinates == null ||
           (isObject(a.coordinates) &&

@@ -181,23 +181,6 @@ describe('responses', () => {
     expect(signUpResponseSchema.parse(tokens)).toEqual(tokens);
   });
 
-  it('has no Supabase photo paths in an activity', () => {
-    const activity = activitySchema.parse({
-      ...activityInput(),
-      id,
-      kind: 'event',
-      host: 'Аня',
-      hostId: id,
-      hostInfo: 'ИМИТ · 4 курс',
-      attendees: 1,
-      tags: [],
-      photoPaths: ['user/photo.jpg'],
-      photoUrls: ['/v1/files/1?exp=1&sig=a'],
-    });
-    expect(activity).not.toHaveProperty('photoPaths');
-    expect(activity.photoUrls).toHaveLength(1);
-  });
-
   it('builds the error body', () => {
     const body = errorBody('UNICORE_FULL', 'capacity reached');
     expect(errorBodySchema.parse(body)).toEqual({
@@ -220,15 +203,9 @@ describe('error codes', () => {
 });
 
 describe('types', () => {
-  type ApiActivity = Omit<Activity, 'photoPaths'>;
-
   it('match the models of the app', () => {
     expectTypeOf<z.infer<typeof eventRoomSchema>>().toEqualTypeOf<EventRoom>();
-    expectTypeOf<z.infer<typeof activitySchema>>().toEqualTypeOf<ApiActivity>();
-    expectTypeOf<z.infer<typeof snapshotSchema>>().branded.toEqualTypeOf<
-      Omit<Snapshot, 'activities'> & { activities: ApiActivity[] }
-    >();
-    // The app keeps using Snapshot: a parsed response fits it as is.
-    expectTypeOf<z.infer<typeof snapshotSchema>>().toExtend<Snapshot>();
+    expectTypeOf<z.infer<typeof activitySchema>>().toEqualTypeOf<Activity>();
+    expectTypeOf<z.infer<typeof snapshotSchema>>().branded.toEqualTypeOf<Snapshot>();
   });
 });
