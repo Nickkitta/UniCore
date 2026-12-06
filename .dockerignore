@@ -17,9 +17,6 @@
 apps/mobile/*
 !apps/mobile/package.json
 
-supabase
-tests
-scripts
 docs
 deploy
 presentations

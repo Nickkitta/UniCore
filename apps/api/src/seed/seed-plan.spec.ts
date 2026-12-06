@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { DomainError } from '../common/domain-error.js';
 import { buildSeedPlan, defaultSeedSet, isSeedDate, seedId, seedToday } from './seed-plan.js';
 
-// Two of the four scenarios of tests/seeder.test.mjs (the Supabase seeder), under the same
+// Two of the four scenarios of the former seeder's tests (removed at stage 9), under the same
 // names; the other two write to the database: seed.service.spec.ts.
 const fixture = JSON.parse(readFileSync(defaultSeedSet, 'utf8')) as {
   users: Record<string, unknown>[];
@@ -48,8 +48,8 @@ describe('cloud seed plan', () => {
 });
 
 describe('buildSeedPlan', () => {
-  it('keeps the ids of the Supabase seeder', () => {
-    // The ids scripts/seed-core.mjs gives the starter set: the same rows in either database.
+  it('keeps the ids of the former seeder', () => {
+    // The ids the former seeder gave the starter set: the same rows as in the old database.
     const plan = buildSeedPlan(fixture, '2026-11-12');
     expect(plan.users[0].id).toBe('02254ac2-dd6a-5bc2-8c00-901b0215d320');
     expect(plan.activities[0].id).toBe('82c058c4-57e6-5365-b204-15802b0d6a4c');
@@ -60,7 +60,7 @@ describe('buildSeedPlan', () => {
     );
   });
 
-  it('rejects a group that is not in the list, as the Supabase trigger did', () => {
+  it('rejects a group that is not in the list', () => {
     const set = structuredClone(fixture);
     set.users[0].group = 'ПИ-999';
     expect(rejection(() => buildSeedPlan(set, '2026-11-12'))).toBe(

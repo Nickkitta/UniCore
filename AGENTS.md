@@ -14,8 +14,7 @@ This is an npm workspaces monorepo:
 
 - `apps/mobile` — the Expo app (`@unicore/mobile`). All Expo and EAS paths below are relative to it.
 - `packages/shared` — `@unicore/shared`: domain models, catalog, invite validation and error codes. Shipped as TypeScript sources without a build step; the server uses it too, so it must not depend on Expo, React Native or Nest. The built server runs these files with Node's type stripping, so relative imports end in `.ts`, types are imported with `import type`, and only erasable syntax is allowed (no `enum`, `namespace` or parameter properties).
-- `apps/api` — the NestJS 12 server (`@unicore/api`), being built stage by stage (see "Backend migration" below).
-- Root `supabase/`, `scripts/seed*.mjs` and `tests/` — the current Supabase backend and its tests; they stay until stage 9 of the migration.
+- `apps/api` — the NestJS 12 server (`@unicore/api`) the app works with; access rules, limits and the seeder are described in `apps/api/README.md`.
 
 ## Commands
 
@@ -39,7 +38,7 @@ Run from the repository root:
 ```bash
 npm ci          # install all workspaces; there is a single package-lock.json at the root
 npm start       # start the app (forwards to apps/mobile)
-npm run check   # typecheck, lint and tests in every workspace, plus the Supabase tests
+npm run check   # typecheck, lint and tests in every workspace
 
 # app releases, from the owner's machine (signing key, SSH as deploy): deploy/README.md, step 9
 npm run release:ota -- --message "…"           # over-the-air update of the JS code and assets
@@ -117,9 +116,9 @@ docker compose -f apps/api/docker-compose.yml up -d --build --wait
 - Shell scripts and the crontab must stay LF (`.gitattributes`). Check a change of the stack in a separate compose project (`-p`, `UNICORE_DOMAIN=localhost`, own `HTTP_PORT`/`HTTPS_PORT`, a local `RESTIC_REPOSITORY`) and remove it afterwards.
 - `deploy/releases` (gitignored, created on the server before `up`) holds the app releases: the release scripts write it over SSH, `api` (`RELEASES_DIR`) and Caddy mount it read-only. It is not backed up: updates are rebuilt from git.
 
-## Backend migration (in progress)
+## Backend migration
 
-The project is moving from Supabase to its own TypeScript server in a monorepo (`apps/mobile`, `apps/api`, `packages/shared`). Stages, tasks, progress and the verification step for each task live in `docs/backend-migration.md`; the target server architecture (NestJS modules, database schema, auth flows, diagrams) lives in `docs/backend-architecture.md`. Read both before touching backend or data-layer code, and update the architecture doc when a design decision changes. Tick a task only after its verification passes, then update the stage counter in the progress table and add a journal entry.
+The project moved to its own TypeScript server in a monorepo (`apps/mobile`, `apps/api`, `packages/shared`). Stages, tasks, progress and the verification step for each task live in `docs/backend-migration.md` (what is still open is in its progress table); the server architecture (NestJS modules, database schema, auth flows, diagrams) lives in `docs/backend-architecture.md`. Read both before touching backend or data-layer code, and update the architecture doc when a design decision changes. Tick a task only after its verification passes, then update the stage counter in the progress table and add a journal entry.
 
 ## Rules
 

@@ -3,8 +3,8 @@ import { activities } from '../src/db/schema.js';
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
-// Two scenarios of tests/database.test.ts (the Supabase checks) over HTTP, step by step:
-// the server keeps the rules the SQL functions kept.
+// Two scenarios of the SQL tests of the former backend (removed at stage 9) over HTTP, step by
+// step: the server keeps the rules the SQL functions kept.
 describe('cohosts and removals', () => {
   let t: TestApp;
   const users: TestUser[] = [];

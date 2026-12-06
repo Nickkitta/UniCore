@@ -27,8 +27,9 @@ const expectedDeleteRoutes = [
   'DELETE /v1/account',
 ];
 
-// Task 5.6: an attached photo can't be deleted by any request of a client. Supabase let the owner
-// delete their photo until it was attached; here unattached photos are left to the cleanup (5.5).
+// Task 5.6: an attached photo can't be deleted by any request of a client. The former backend let
+// the owner delete their photo until it was attached; here unattached photos are left to the
+// cleanup (5.5).
 describe('Attached photos', () => {
   let t: TestApp;
   let author: TestUser;

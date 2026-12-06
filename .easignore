@@ -56,15 +56,11 @@ preview/
 /apps/api/
 /docs/
 /deploy/
-/vitest.config.mts
 
-# Build only the app, never seed credentials or presentation source material
+# Build only the app, never local credentials or presentation source material
 .env*
 .local/
 presentations/
-supabase/
-tests/
-scripts/seed*.mjs
 /changes.txt
 .agents/
 .codex/

@@ -15,8 +15,8 @@ import type { SeedAccountsFile } from './seed-accounts.js';
 import { buildSeedPlan, defaultSeedSet } from './seed-plan.js';
 import { SeedService } from './seed.service.js';
 
-// The other two scenarios of tests/seeder.test.mjs, under the same names, on PGlite instead of
-// a fake Supabase client; and the file of passwords. Every test gets an empty database.
+// The other two scenarios of the former seeder's tests (removed at stage 9), under the same
+// names, on PGlite instead of a fake client of the old backend; and the file of passwords. Every test gets an empty database.
 const fixture: unknown = JSON.parse(readFileSync(defaultSeedSet, 'utf8'));
 const plan = buildSeedPlan(fixture, '2026-11-12');
 const accountsFileName = 'unicore-starter-v1.accounts.json';
@@ -158,7 +158,7 @@ describe('SeedService.seed', () => {
     expect(new Set(accounts.map((account) => account.password)).size).toBe(12);
     for (const account of accounts) expect(account.password).toMatch(/^[\w-]{24}$/);
 
-    // Confirmed emails: the accounts sign in right away, as the Supabase seeder's did.
+    // Confirmed emails: the accounts sign in right away, as the former seeder's did.
     const auth = new UsersService(db);
     for (const account of accounts) {
       await expect(

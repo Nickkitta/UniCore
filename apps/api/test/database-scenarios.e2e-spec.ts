@@ -20,16 +20,16 @@ import {
 import { createTestApp, type TestApp } from './app.js';
 import { authHeader, createUser, type TestUser } from './users.js';
 
-// The scenarios of tests/database.test.ts (the Supabase checks) over HTTP, step by step and
-// under the same names: the server keeps the rules the SQL functions, the row-level security
-// and the grants kept. The other two scenarios are in moderation.e2e-spec.ts. Steps that wrote
+// The scenarios of the SQL tests of the former backend (removed at stage 9) over HTTP, step by
+// step and under the same names: the server keeps the rules the SQL functions, the row-level
+// security and the grants kept. The other two scenarios are in moderation.e2e-spec.ts. Steps that wrote
 // to a table directly have no counterpart: the API has no such route. The mapping is in
 // docs/backend-migration.md, the note to stage 4.
 describe('PostgreSQL migration and permissions', () => {
   let t: TestApp;
 
   beforeAll(async () => {
-    // The list of groups comes with the migrations, as it did in Supabase (6.3).
+    // The list of groups comes with the migrations, as it did in the former backend (6.3).
     t = await createTestApp();
   });
 
@@ -273,7 +273,7 @@ describe('PostgreSQL migration and permissions', () => {
     expect(await outcome(publish(other, { ...paid, photoIds: [photo] }))).toBe(
       'UNICORE_INVALID_PHOTOS',
     );
-    // The CHECK constraints of Supabase are the limits of the request schema here.
+    // The CHECK constraints of the former backend are the limits of the request schema here.
     expect(await outcome(publish(author, { ...paid, priceRub: -1, coordinates: null }))).toBe(
       'UNICORE_INVALID_INPUT',
     );

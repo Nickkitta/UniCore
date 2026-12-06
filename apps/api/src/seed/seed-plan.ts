@@ -4,8 +4,8 @@ import { categories, normalizeEmail, starterGroups, themeIds } from '@unicore/sh
 import { DomainError } from '../common/domain-error.js';
 
 // A seed set (apps/api/seed/*.json) turned into the rows the seeder writes, checked before any
-// of them is written. The format is the one of the Supabase seeder (scripts/seed-core.mjs), and
-// so are the ids: the same set gives the same rows in either database.
+// of them is written. The format is the one of the former seeder (removed at stage 9), and so
+// are the ids: the same set gives the same rows the old database got.
 
 /** The set the seed commands take when no `--file` is given. */
 export const defaultSeedSet = path.join(import.meta.dirname, '../../seed/starter.json');
@@ -152,7 +152,7 @@ export function buildSeedPlan(fixture: unknown, startDate: string): SeedPlan {
         text(u.bio, 0, 300),
       `Неверный профиль: ${u.key}`,
     );
-    // The profile service checks the pair against the list of groups; the Supabase trigger did.
+    // The profile service checks the pair against the list of groups; so did a trigger of the former backend.
     ensure(
       (u.faculty === '' && u.group === '') || groupKeys.has(`${u.faculty}\n${u.group}`),
       `Группы нет в справочнике: ${u.key}`,
