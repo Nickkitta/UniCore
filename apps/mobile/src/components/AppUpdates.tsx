@@ -244,26 +244,6 @@ function RestartBanner({ onLater }: { onLater: () => void }) {
   );
 }
 
-/**
- * The build and the update it runs, for the profile: testers quote it in bug reports, and it
- * shows on the phone whether an update has arrived. Nothing outside the installed APK.
- */
-export function BuildInfo() {
-  const { colors } = useTheme();
-  if (!updatesActive) return null;
-  const build = `UniCore ${Application.nativeApplicationVersion ?? '?'} (${Application.nativeBuildVersion ?? '?'})`;
-  const code =
-    Updates.isEmbeddedLaunch || !Updates.updateId
-      ? 'код из APK'
-      : `обновление ${Updates.updateId.slice(0, 8)}${Updates.createdAt ? ` от ${Updates.createdAt.toLocaleDateString('ru-RU')}` : ''}`;
-  const runtime = Updates.runtimeVersion ? ` · среда ${Updates.runtimeVersion.slice(0, 8)}` : '';
-  return (
-    <Txt variant="small" color={colors.muted} selectable>
-      {`${build} · ${code}${runtime}`}
-    </Txt>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   backdrop: {

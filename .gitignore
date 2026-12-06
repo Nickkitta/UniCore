@@ -49,6 +49,8 @@ preview/
 
 # app releases on the server, written by the release scripts (deploy/README.md)
 /deploy/releases/
+# the change list of one APK release (npm run release:apk -- --changes changes.txt)
+/changes.txt
 
 # generated native folders
 /apps/mobile/ios
