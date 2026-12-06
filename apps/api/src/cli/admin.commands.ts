@@ -3,7 +3,7 @@ import { AdminsService } from '../admin/admins.service.js';
 import { type Command, UsageError } from './cli.js';
 
 /** The single argument: an email, normalized like the API does. */
-function parseEmail(args: string[]): string {
+export function parseEmail(args: string[]): string {
   if (args.length !== 1) throw new UsageError('Нужна ровно одна почта');
   const parsed = emailSchema.safeParse(args[0]);
   if (!parsed.success) throw new UsageError(`Неверная почта: ${args[0]}`);

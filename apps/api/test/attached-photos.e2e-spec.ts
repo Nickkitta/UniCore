@@ -22,6 +22,9 @@ const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 
 const expectedPhotoRoutes = ['POST /v1/photos', `GET /v1/files/${routeParamValue}`];
 const expectedDeleteRoutes = [
   `DELETE /v1/activities/${routeParamValue}/members/${routeParamValue}`,
+  // Deleting the whole account (task 8.10) takes the person's photos with it, attached or not:
+  // the only way a client request removes an attached photo.
+  'DELETE /v1/account',
 ];
 
 // Task 5.6: an attached photo can't be deleted by any request of a client. Supabase let the owner

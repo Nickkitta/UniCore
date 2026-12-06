@@ -396,6 +396,34 @@ describe('http repository', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('deletes the account with the password, then forgets the session on the device', async () => {
+    const { repo, fetch, stored } = setup(server({ 'DELETE /v1/account': () => noContent() }));
+    await expect(repo.deleteAccount('long-password')).resolves.toEqual(signedOutSnapshot());
+    expect(sentRequests(fetch)).toEqual([
+      {
+        method: 'DELETE',
+        path: '/v1/account',
+        token: 'access-1',
+        body: { password: 'long-password' },
+      },
+    ]);
+    expect(stored()).toBeNull();
+  });
+
+  it('keeps the account and the session on a wrong password', async () => {
+    const { repo, stored } = setup(
+      server({ 'DELETE /v1/account': () => apiError(403, 'UNICORE_WRONG_PASSWORD') }),
+    );
+    await expect(repo.deleteAccount('wrong')).rejects.toThrow(errorMessages.UNICORE_WRONG_PASSWORD);
+    expect(stored()).toMatchObject({ accessToken: 'access-1' });
+  });
+
+  it('asks for the password without calling the server', async () => {
+    const { repo, fetch } = setup();
+    await expect(repo.deleteAccount('')).rejects.toThrow('Введи пароль');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('sends the fields of a student profile', async () => {
     const { repo, fetch } = setup();
     await expect(repo.updateProfile(student)).resolves.toEqual(snapshot);

@@ -20,6 +20,7 @@
     "admin:grant": "node dist/cli/admin-grant.js",
     "admin:revoke": "node dist/cli/admin-revoke.js",
     "photos:cleanup": "node dist/cli/photos-cleanup.js",
+    "account:delete": "node dist/cli/account-delete.js",
     "seed": "node dist/cli/seed.js",
     "seed:preview": "node dist/cli/seed-preview.js",
     "seed:refresh": "node dist/cli/seed-refresh.js"

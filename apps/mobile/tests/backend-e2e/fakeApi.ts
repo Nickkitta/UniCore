@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 import {
   apiPrefix,
   createActivityRequestSchema,
+  deleteAccountRequestSchema,
   errorBody,
   errorStatus,
   postMessageRequestSchema,
@@ -57,6 +58,7 @@ const requestSchemas: Record<string, { safeParse(value: unknown): { success: boo
   'PUT /activities/:id/saved': setSavedRequestSchema,
   'POST /activities/:id/messages': postMessageRequestSchema,
   'PUT /activities/:id/members/:userId/cohost': setCohostRequestSchema,
+  'DELETE /account': deleteAccountRequestSchema,
 };
 
 // Open routes of the server: everything else needs Authorization: Bearer

@@ -111,6 +111,7 @@ export function Button({
   onPress,
   icon,
   secondary = false,
+  danger = false,
   loading = false,
   disabled = false,
   compact = false,
@@ -119,6 +120,8 @@ export function Button({
   onPress: () => void;
   icon?: IconName;
   secondary?: boolean;
+  /** An irreversible action, such as deleting the account. */
+  danger?: boolean;
   loading?: boolean;
   disabled?: boolean;
   compact?: boolean;
@@ -135,6 +138,7 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         secondary && styles.secondary,
+        danger && { backgroundColor: colors.danger },
         compact && { paddingVertical: 12 },
         (disabled || loading) && { opacity: 0.5 },
         pressed && { opacity: 0.75 },

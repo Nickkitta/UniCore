@@ -9,6 +9,7 @@ import {
   assertStrongPassword,
   dummyPasswordHash,
   hashPassword,
+  verifyPassword,
   verifyPasswordOrDummy,
 } from './password.js';
 
@@ -106,5 +107,30 @@ export class UsersService implements OnModuleInit {
     // Only after the password: otherwise anyone could learn the kind of an account by its email.
     if (user.accountKind !== credentials.portal) throw new DomainError('UNICORE_WRONG_PORTAL');
     return { id: user.id, emailVerified: user.emailVerifiedAt !== null };
+  }
+
+  /**
+   * The password of a signed-in user, once more before an irreversible step: a wrong one is
+   * UNICORE_WRONG_PASSWORD (403, not 401: the app would take 401 for an expired session). An
+   * account deleted meanwhile is UNICORE_AUTH_REQUIRED: its session is gone too.
+   */
+  async confirmPassword(userId: string, password: string): Promise<void> {
+    const [user] = await this.db
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!user) throw new DomainError('UNICORE_AUTH_REQUIRED', 'The account no longer exists');
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      throw new DomainError('UNICORE_WRONG_PASSWORD');
+    }
+  }
+
+  /** The id of the account with the email, normalized like the API does; null if none. */
+  async idByEmail(email: string): Promise<string | null> {
+    const [user] = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, normalizeEmail(email)));
+    return user?.id ?? null;
   }
 }

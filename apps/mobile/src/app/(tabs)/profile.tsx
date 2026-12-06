@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Pressable, View, Share } from 'react-native';
 import { router } from 'expo-router';
-import { Avatar, Button, Chip, Row, Screen, Txt } from '../../components/ui';
+import { Avatar, Button, Chip, Field, Row, Screen, Txt } from '../../components/ui';
 import { BuildInfo } from '../../components/BuildInfo';
 import { LegalLinks } from '../../components/LegalLinks';
 import { dataMode } from '../../services/dataMode';
+import { storeLoginHint } from '../../services/rememberedLogin';
 import { useCampus } from '../../state/CampusProvider';
 import { campusRepository, isMockMode } from '../../services';
 import { themes, useTheme } from '../../theme';
@@ -17,6 +18,28 @@ export default function Profile() {
   const [code, setCode] = useState('');
   const [issuing, setIssuing] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  async function deleteAccount() {
+    setDeleteError('');
+    await run(async () => {
+      try {
+        const next = await campusRepository.deleteAccount(deletePassword);
+        // The account is gone: there is no email to remember on this device any more
+        await storeLoginHint(null).catch(() => undefined);
+        return next;
+      } catch (error) {
+        setDeleteError(error instanceof Error ? error.message : 'Не удалось удалить аккаунт');
+        throw error;
+      }
+    }, 'Аккаунт удалён');
+  }
+  function cancelDelete() {
+    setConfirmDelete(false);
+    setDeletePassword('');
+    setDeleteError('');
+  }
   async function changeTheme(next: ThemeId) {
     const previous = id;
     setTheme(next);
@@ -161,6 +184,36 @@ export default function Profile() {
           </View>
         ) : (
           <Button title="Сбросить демоданные" secondary onPress={() => setConfirmReset(true)} />
+        ))}
+      {dataMode === 'api' &&
+        (confirmDelete ? (
+          <View style={panel}>
+            <Txt variant="heading">Удалить аккаунт?</Txt>
+            <Txt>
+              Удалятся профиль, твои события вместе с участниками, чатами и фото, твоё участие в
+              событиях и сообщения. Восстановить аккаунт будет нельзя.
+            </Txt>
+            <Field
+              label="Пароль"
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="current-password"
+              error={deleteError}
+              onSubmitEditing={() => void deleteAccount()}
+            />
+            <Button
+              title="Удалить навсегда"
+              danger
+              loading={busy}
+              onPress={() => void deleteAccount()}
+            />
+            <Button title="Отмена" secondary disabled={busy} onPress={cancelDelete} />
+          </View>
+        ) : (
+          <Button title="Удалить аккаунт" secondary onPress={() => setConfirmDelete(true)} />
         ))}
       {dataMode === 'api' && <LegalLinks />}
       <BuildInfo />

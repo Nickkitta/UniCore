@@ -22,6 +22,7 @@ import {
   type SignUpRequest,
   type Snapshot,
   personalDataConsentVersion,
+  type DeleteAccountRequest,
 } from '@unicore/shared';
 
 import { ApiError, type ApiClient } from './apiClient';
@@ -100,6 +101,15 @@ export function createHttpRepository({
         body: { email: normalizeEmail(email) } satisfies ResendVerificationRequest,
         auth: false,
       });
+    },
+    async deleteAccount(password) {
+      if (!password) throw new Error('Введи пароль');
+      await client.request('DELETE', '/account', {
+        body: { password } satisfies DeleteAccountRequest,
+      });
+      // The server has ended the session with the account: only this device still holds it
+      await client.clearSession();
+      return signedOutSnapshot();
     },
     async signOut() {
       const session = await client.session();

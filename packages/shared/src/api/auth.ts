@@ -53,6 +53,14 @@ export type RefreshTokenRequest = z.infer<typeof refreshTokenRequestSchema>;
 export const resendVerificationRequestSchema = z.object({ email: emailSchema });
 export type ResendVerificationRequest = z.infer<typeof resendVerificationRequestSchema>;
 
+/**
+ * DELETE /v1/account (task 8.10): the account and everything that is the person's go at once.
+ * The password once more, against a tap by mistake or someone else holding the phone: a wrong
+ * one is 403 UNICORE_WRONG_PASSWORD, not 401, which the app would take for an expired session.
+ */
+export const deleteAccountRequestSchema = z.object({ password: z.string().min(1) });
+export type DeleteAccountRequest = z.infer<typeof deleteAccountRequestSchema>;
+
 /** GET /v1/auth/verify?token=… — the link from the email. */
 export const verifyEmailQuerySchema = z.object({ token: z.string().min(1) });
 export type VerifyEmailQuery = z.infer<typeof verifyEmailQuerySchema>;

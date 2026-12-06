@@ -7,6 +7,13 @@ import type { ChangelogEntry } from '../services/changelog';
  */
 export const changelog: ChangelogEntry[] = [
   {
+    id: 3,
+    date: '2026-12-06',
+    changes: [
+      'Аккаунт можно удалить в профиле: вместе с ним удаляются твои события, сообщения и фото',
+    ],
+  },
+  {
     id: 2,
     date: '2026-12-06',
     changes: [

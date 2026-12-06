@@ -105,6 +105,14 @@ docker compose exec api node dist/cli/admin-grant.js <email>    # выдать �
 docker compose exec api node dist/cli/admin-revoke.js <email>
 ```
 
+**Удаление аккаунта по письму** (задача 8.10). Пользователь может удалить аккаунт сам кнопкой в профиле; если просьба пришла на `OPERATOR_EMAIL`, удалите аккаунт командой. Закон даёт на это 30 дней. Убедитесь, что письмо пришло с адреса аккаунта.
+
+```bash
+docker compose exec api node dist/cli/account-delete.js <email>   # аккаунт, его события, сообщения и фото — сразу
+```
+
+Каждое удаление оставляет в логе строку `Account deleted` с id аккаунта, без персональных данных.
+
 Стартовый набор сидера, если тестировщикам нужны примеры событий:
 
 ```bash
@@ -175,6 +183,14 @@ docker compose up -d --build --wait
 ```
 
 `--no-deps` обязателен: без него `run` запустит и `api`, и `restore` откажется работать. База заменяется одной транзакцией: при ошибке она остаётся прежней.
+
+**Удалённые аккаунты после восстановления на боевом сервере.** Аккаунты, удалённые после снимка, вернутся вместе с базой. До `restore` сохраните их id, после — удалите снова:
+
+```bash
+docker compose logs --no-log-prefix api | grep '"Account deleted"' > deleted-accounts.log   # до restore
+# после restore — для каждого userId из файла:
+docker compose exec api node dist/cli/account-delete.js --id <userId>
+```
 
 Проверка 8.6: на восстановленном экземпляре вход, лента и фото работают; дата проверки — в заметке к этапу.
 
@@ -256,7 +272,7 @@ nano .env              # OPERATOR_NAME — ФИО, OPERATOR_ADDRESS — адре
 docker compose up -d   # api перечитает переменные
 ```
 
-Проверка: `https://<домен>/v1/legal/consent` и `/v1/legal/privacy` показывают ваши данные без заглушек в квадратных скобках, а в `docker compose logs api` после старта нет предупреждения `OPERATOR_NAME, OPERATOR_ADDRESS or OPERATOR_EMAIL is not set`. Сами тексты — в `apps/api/src/legal/legal-documents.ts`: правка согласия требует новой `personalDataConsentVersion` в `packages/shared/src/api/legal.ts`.
+Проверка: `https://<домен>/v1/legal/consent` и `/v1/legal/privacy` показывают ваши данные без заглушек в квадратных скобках, а в `docker compose logs api` после открытия страницы нет предупреждения `OPERATOR_NAME, OPERATOR_ADDRESS or OPERATOR_EMAIL is not set`. Сами тексты — в `apps/api/src/legal/legal-documents.ts`: правка согласия требует новой `personalDataConsentVersion` в `packages/shared/src/api/legal.ts`.
 
 ## Перезагрузка VPS
 

@@ -92,6 +92,7 @@ npm -w apps/api run db:check    # consistency of the migration history
 npm -w apps/api run admin:grant -- <email>   # make a user an administrator (runs dist: build or start:dev first)
 npm -w apps/api run admin:revoke -- <email>  # take the admin role away
 npm -w apps/api run photos:cleanup           # delete photos not attached for a day (the server does it hourly)
+npm -w apps/api run account:delete -- <email> # delete an account and all that is the person's (-- --id <id> after a restore)
 npm -w apps/api run seed                     # add the missing records of the starter set (apps/api/seed/starter.json)
 npm -w apps/api run seed:preview             # check the set and list its events, without the database
 npm -w apps/api run seed:refresh             # seed, and move the dates of the set's events to today

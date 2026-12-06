@@ -14,6 +14,7 @@ const apiErrorMessages = {
   UNICORE_EMAIL_NOT_CONFIRMED: 'Подтверди почту по ссылке в письме, затем войди',
   UNICORE_WRONG_PORTAL:
     'Этот аккаунт входит через другой портал — переключи вход студента или партнёра',
+  UNICORE_WRONG_PASSWORD: 'Неверный пароль',
   UNICORE_BAD_SIGNATURE: 'Ссылка на фото устарела — обнови ленту',
   UNICORE_NOT_FOUND: 'Встреча больше недоступна',
   UNICORE_FULL: 'Все места уже заняты',

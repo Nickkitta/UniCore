@@ -23,6 +23,11 @@ export interface CampusRepository {
    */
   setForeground?(foreground: boolean): Promise<void>;
   signOut(): Promise<Snapshot>;
+  /**
+   * Deletes the account and everything that is the person's, after the password once more;
+   * signs out. Only with our own server (task 8.10).
+   */
+  deleteAccount(password: string): Promise<Snapshot>;
   updateProfile(profile: Profile): Promise<Snapshot>;
   setTheme(theme: ThemeId): Promise<Snapshot>;
   toggleSaved(id: string, saved?: boolean): Promise<Snapshot>;

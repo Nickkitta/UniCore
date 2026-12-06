@@ -165,6 +165,9 @@ export function createSupabaseRepository(client: SupabaseClient | null): CampusR
       if (error) throw backendError(error);
       return signedOutSnapshot();
     },
+    // Supabase goes away in stage 9; deleting an account is only on our own server
+    deleteAccount: () =>
+      Promise.reject(new Error('Удаление аккаунта доступно при подключении сервера')),
     subscribe(listener) {
       if (!client) return () => {};
       // Never call another auth API synchronously from the Supabase auth callback

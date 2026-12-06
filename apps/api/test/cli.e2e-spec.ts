@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { asc, count, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import { accountDelete } from '../src/cli/account.commands.js';
 import { adminGrant, adminRevoke } from '../src/cli/admin.commands.js';
 import { type CliIo, type Command, type OfflineCommand, runCommand } from '../src/cli/cli.js';
 import { photosCleanup } from '../src/cli/photos.commands.js';
@@ -144,6 +145,78 @@ describe('admin:grant and admin:revoke', { timeout: 60_000 }, () => {
       code: 2,
       stdout: [],
       stderr: [error, 'Использование: npm -w apps/api run admin:grant -- <почта>'],
+    });
+  });
+});
+
+describe('account:delete', { timeout: 60_000 }, () => {
+  it('deletes the account by email with its events and photo files, and says what went', async () => {
+    const { user, photoId } = await withDb(async (db) => {
+      const user = await createUser(db);
+      const [event] = await db
+        .insert(activities)
+        .values({
+          hostId: user.id,
+          title: 'Вечер настолок',
+          description: 'Играем в настольные игры и знакомимся',
+          category: 'Общение',
+          location: 'Корпус Г',
+          startsAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          capacity: 6,
+        })
+        .returning({ id: activities.id });
+      const [photo] = await db
+        .insert(photos)
+        .values({ ownerId: user.id, activityId: event.id, position: 0, sizeBytes: 3 })
+        .returning({ id: photos.id });
+      return { user, photoId: photo.id };
+    });
+    const disk = await DiskFileStorage.open(photosDir);
+    await disk.put(photoId, Buffer.from([0xff, 0xd8, 0xff]));
+
+    expect(await run(accountDelete, [user.email.toUpperCase()])).toEqual({
+      code: 0,
+      stdout: [databaseLine, `Удалён аккаунт ${user.email}: событий 1, сообщений 0, фото 1`],
+      stderr: [],
+    });
+    expect(existsSync(path.join(photosDir, photoId))).toBe(false);
+    const left = await withDb(async (db) => ({
+      users: await db.select().from(users).where(eq(users.id, user.id)),
+      events: await db.select().from(activities).where(eq(activities.hostId, user.id)),
+    }));
+    expect(left).toEqual({ users: [], events: [] });
+  });
+
+  it('deletes by id, as after a restore from a backup, and fails with exit code 1 when there is no such account', async () => {
+    const user = await withDb((db) => createUser(db));
+    const deleted = await run(accountDelete, ['--id', user.id.toUpperCase()]);
+    expect(deleted.code).toBe(0);
+    expect(deleted.stdout.at(-1)).toBe(`Удалён аккаунт ${user.id}: событий 0, сообщений 0, фото 0`);
+
+    expect(await run(accountDelete, ['--id', user.id])).toEqual({
+      code: 1,
+      stdout: [databaseLine],
+      stderr: [`Аккаунт ${user.id} не найден`],
+    });
+    expect(await run(accountDelete, ['nobody@example.test'])).toEqual({
+      code: 1,
+      stdout: [databaseLine],
+      stderr: ['Аккаунт nobody@example.test не найден'],
+    });
+  });
+
+  it.each([
+    ['no arguments', [], 'Нужна ровно одна почта'],
+    ['--id without an id', ['--id'], 'После --id нужен id аккаунта (UUID)'],
+    ['--id with something else', ['--id', 'nobody'], 'После --id нужен id аккаунта (UUID)'],
+  ])('prints the usage on %s without opening the database: exit code 2', async (_, args, error) => {
+    expect(await run(accountDelete, args)).toEqual({
+      code: 2,
+      stdout: [],
+      stderr: [
+        error,
+        'Использование: npm -w apps/api run account:delete -- <почта> | --id <id аккаунта>',
+      ],
     });
   });
 });

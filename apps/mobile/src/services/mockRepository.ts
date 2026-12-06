@@ -156,6 +156,8 @@ export function createMockRepository(
     signUp: () => Promise.reject(new Error('Регистрация доступна при подключении сервера')),
     resendConfirmation: () =>
       Promise.reject(new Error('Отправка писем недоступна в локальном режиме')),
+    deleteAccount: () =>
+      Promise.reject(new Error('Удаление аккаунта доступно при подключении сервера')),
     signIn: (email) =>
       mutate((s) => {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
