@@ -14,6 +14,7 @@ import {
   type PostMessageRequest,
   type ProfilePatch,
   type RefreshTokenRequest,
+  type RequestPasswordResetRequest,
   type ResendVerificationRequest,
   type SetCohostRequest,
   type SetJoinedRequest,
@@ -99,6 +100,12 @@ export function createHttpRepository({
     async resendConfirmation(email) {
       await client.request('POST', '/auth/resend-verification', {
         body: { email: normalizeEmail(email) } satisfies ResendVerificationRequest,
+        auth: false,
+      });
+    },
+    async requestPasswordReset(email) {
+      await client.request('POST', '/auth/request-password-reset', {
+        body: { email: normalizeEmail(email) } satisfies RequestPasswordResetRequest,
         auth: false,
       });
     },

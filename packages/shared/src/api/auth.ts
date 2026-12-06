@@ -53,6 +53,26 @@ export type RefreshTokenRequest = z.infer<typeof refreshTokenRequestSchema>;
 export const resendVerificationRequestSchema = z.object({ email: emailSchema });
 export type ResendVerificationRequest = z.infer<typeof resendVerificationRequestSchema>;
 
+/** POST /v1/auth/request-password-reset; the answer never tells whether the account exists. */
+export const requestPasswordResetRequestSchema = z.object({ email: emailSchema });
+export type RequestPasswordResetRequest = z.infer<typeof requestPasswordResetRequestSchema>;
+
+/**
+ * GET /v1/auth/reset-password?token=… — the page with the form, opened from the email. The
+ * fields of the page and its form default to empty strings: a browser gets a page telling what
+ * is wrong, never a 422 in JSON.
+ */
+export const resetPasswordQuerySchema = z.object({ token: z.string().default('') });
+export type ResetPasswordQuery = z.infer<typeof resetPasswordQuerySchema>;
+
+/** POST /v1/auth/reset-password — the HTML form of that page, sent by the browser. */
+export const resetPasswordFormSchema = z.object({
+  token: z.string().default(''),
+  password: z.string().default(''),
+  passwordRepeat: z.string().default(''),
+});
+export type ResetPasswordForm = z.infer<typeof resetPasswordFormSchema>;
+
 /**
  * DELETE /v1/account (task 8.10): the account and everything that is the person's go at once.
  * The password once more, against a tap by mistake or someone else holding the phone: a wrong

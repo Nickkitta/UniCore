@@ -99,6 +99,18 @@ export class TokensService {
     if (row) await this.revokeFamily(this.db, row.familyId, new Date());
   }
 
+  /**
+   * Revokes every session of the user, on every device: after a new password (roadmap 2.1) no
+   * refresh token of theirs works. Access tokens already issued live out their minutes
+   * (ACCESS_TTL): they are not checked against the database.
+   */
+  async revokeAll(db: Db | Tx, userId: string, now = new Date()): Promise<void> {
+    await db
+      .update(refreshTokens)
+      .set({ revokedAt: now })
+      .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+  }
+
   /** The user id from a valid access token; otherwise UNICORE_AUTH_REQUIRED. */
   verifyAccessToken(accessToken: string): Promise<string> {
     return verifyAccessToken(this.accessKey, accessToken);

@@ -16,6 +16,11 @@ export interface CampusRepository {
   ): Promise<Snapshot>;
   issuePartnerCode(): Promise<string>;
   resendConfirmation(email: string): Promise<void>;
+  /**
+   * Asks the server to mail a link to set a new password. Answers the same whether the account
+   * exists or not; the new password is set on the server's page that the link opens.
+   */
+  requestPasswordReset(email: string): Promise<void>;
   subscribe?(listener: () => void): () => void;
   /**
    * The app came to the foreground (true) or went to the background (false). A remote adapter

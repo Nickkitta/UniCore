@@ -1,0 +1,1 @@
+ALTER TABLE "email_tokens" DROP CONSTRAINT "email_tokens_purpose_check", ADD CONSTRAINT "email_tokens_purpose_check" CHECK ("purpose" in ('verify_email', 'reset_password'));

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 import { readLoginHint, storeLoginHint } from '../services/rememberedLogin';
 import { Button, Chip, Field, Row, Screen, Txt } from '../components/ui';
 import { Logo } from '../components/Logo';
@@ -9,6 +9,9 @@ import { useTheme } from '../theme';
 import { checkConnection } from '../services/connection';
 import { dataMode } from '../services/dataMode';
 import { ConsentCheckbox } from '../components/LegalLinks';
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailFormatError = 'Введи почту в формате name@example.com';
 
 export default function SignIn() {
   const { colors, panel } = useTheme();
@@ -43,11 +46,37 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [resending, setResending] = useState(false);
+  // A forgotten password (roadmap 2.1): the panel that asks for the link, and where it went
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetSentTo, setResetSentTo] = useState('');
+  const [requestingReset, setRequestingReset] = useState(false);
   const [error, setError] = useState('');
   const [connection, setConnection] = useState('');
+  async function requestReset() {
+    if (!emailPattern.test(email.trim())) {
+      setError(emailFormatError);
+      return;
+    }
+    setError('');
+    setRequestingReset(true);
+    try {
+      await campusRepository.requestPasswordReset(email);
+      setResetSentTo(email.trim());
+      notify('Запрос отправлен — проверь почту');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Не удалось отправить письмо');
+    } finally {
+      setRequestingReset(false);
+    }
+  }
+  function closeReset() {
+    setResetOpen(false);
+    setResetSentTo('');
+    setError('');
+  }
   async function signIn() {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError('Введи почту в формате name@example.com');
+    if (!emailPattern.test(email.trim())) {
+      setError(emailFormatError);
       return;
     }
     if (!isMockMode && !password) {
@@ -116,7 +145,7 @@ export default function SignIn() {
         <Txt color={colors.muted}>
           {partner ? 'События от имени компании' : 'События и встречи студентов ВолГУ'}
         </Txt>
-        {!isMockMode && !confirmationEmail && (
+        {!isMockMode && !confirmationEmail && !resetOpen && (
           <Row>
             {['Студент', 'Партнёр'].map((label, index) => (
               <Chip
@@ -172,7 +201,39 @@ export default function SignIn() {
             {!!error && <Txt accessibilityRole="alert">{error}</Txt>}
           </View>
         )}
-        {!confirmationEmail && (
+        {resetOpen && (
+          <View style={panel}>
+            <Txt variant="heading">Сброс пароля</Txt>
+            <Txt>
+              {resetSentTo
+                ? `Если аккаунт с почтой ${resetSentTo} есть, мы отправили на неё письмо. Открой ссылку из письма и задай новый пароль — она действует 1 час`
+                : 'Пришлём на почту ссылку, по которой можно задать новый пароль'}
+            </Txt>
+            <Field
+              label="Почта"
+              placeholder="name@example.com"
+              value={email}
+              onChangeText={(value) => {
+                touched.current = true;
+                setEmail(value);
+              }}
+              autoComplete="username"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              onSubmitEditing={() => void requestReset()}
+            />
+            <Button
+              title={resetSentTo ? 'Отправить ещё раз' : 'Отправить ссылку'}
+              loading={requestingReset}
+              disabled={busy}
+              onPress={() => void requestReset()}
+            />
+            <Button title="Вернуться ко входу" secondary onPress={closeReset} />
+            {!!error && <Txt accessibilityRole="alert">{error}</Txt>}
+          </View>
+        )}
+        {!confirmationEmail && !resetOpen && (
           <>
             {!isMockMode && register && (
               <Field
@@ -225,6 +286,22 @@ export default function SignIn() {
                 onSubmitEditing={() => void signIn()}
                 error={error}
               />
+            )}
+            {!isMockMode && !register && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => {
+                  setResetOpen(true);
+                  setResetSentTo('');
+                  setError('');
+                }}
+                style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}
+              >
+                <Txt variant="small" color={colors.accent}>
+                  Забыли пароль?
+                </Txt>
+              </Pressable>
             )}
             {!isMockMode && (
               <Row style={{ justifyContent: 'space-between' }}>

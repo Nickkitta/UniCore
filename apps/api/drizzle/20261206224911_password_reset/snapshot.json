@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "97927f99-bd38-42db-9453-8850e9872d6f",
+  "prevIds": [
+    "b8402bd0-0b2c-4ed2-a7e1-2bc8a6b4534f"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_tokens"
+      ],
+      "writes": [
+        "s|ck|public.email_tokens.email_tokens_purpose_check"
+      ],
+      "reads": [
+        "n|tbl|public.email_tokens",
+        "n|sch|public",
+        "n|col|public.email_tokens.purpose",
+        "e|col|public.email_tokens.purpose"
+      ],
+      "sqlHash": "20804f92fee8023d"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"email_tokens\",\"email_tokens_purpose_check\"]",
+      "set": {
+        "value": "\"purpose\" in ('verify_email', 'reset_password')"
+      }
+    }
+  ]
+}

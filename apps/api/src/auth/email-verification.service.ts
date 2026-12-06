@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDrizzle } from '@nestjs/drizzle';
@@ -8,8 +7,9 @@ import { and, desc, eq } from 'drizzle-orm';
 import type { Env } from '../config/env.js';
 import type { Db, Tx } from '../db/database.js';
 import { emailTokens, users } from '../db/schema.js';
+import { type EmailTokenPurpose, hashEmailToken, issueEmailToken } from './email-tokens.js';
 
-const purpose = 'verify_email';
+const purpose = 'verify_email' satisfies EmailTokenPurpose;
 
 /** A link from the email works for a day. */
 export const verificationLinkTtlMs = 24 * 60 * 60 * 1000;
@@ -19,11 +19,6 @@ export const resendIntervalMs = 60 * 1000;
 
 /** What opening a link did; the page for each is in verify-page.ts. */
 export type VerifyOutcome = 'verified' | 'already' | 'expired' | 'invalid';
-
-/** The database keeps only sha256 of the token from the link. */
-export function hashEmailToken(token: string): Buffer {
-  return createHash('sha256').update(token).digest();
-}
 
 /**
  * Email confirmation: a one-time link valid for 24 hours. Mail goes out in the background,
@@ -43,16 +38,8 @@ export class EmailVerificationService {
   }
 
   /** A new link token for the user: 32 random bytes in base64url, only the hash is stored. */
-  async issue(db: Db | Tx, userId: string, now = new Date()): Promise<string> {
-    const token = randomBytes(32).toString('base64url');
-    await db.insert(emailTokens).values({
-      tokenHash: hashEmailToken(token),
-      userId,
-      purpose,
-      expiresAt: new Date(now.getTime() + verificationLinkTtlMs),
-      createdAt: now,
-    });
-    return token;
+  issue(db: Db | Tx, userId: string, now = new Date()): Promise<string> {
+    return issueEmailToken(db, { userId, purpose, ttlMs: verificationLinkTtlMs, now });
   }
 
   /** The link from the email: PUBLIC_BASE_URL/v1/auth/verify?token=… */

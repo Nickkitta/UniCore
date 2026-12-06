@@ -7,6 +7,13 @@ import type { ChangelogEntry } from '../services/changelog';
  */
 export const changelog: ChangelogEntry[] = [
   {
+    id: 4,
+    date: '2026-12-07',
+    changes: [
+      'Забыл пароль? На экране входа нажми «Забыли пароль?» — придёт письмо со ссылкой, по которой можно задать новый',
+    ],
+  },
+  {
     id: 3,
     date: '2026-12-06',
     changes: [

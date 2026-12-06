@@ -56,7 +56,14 @@ type LogLine = {
   body?: Record<string, string>;
 };
 
-const secrets = ['ACCESS-SECRET', 'SIG-SECRET', 'TOKEN-SECRET', 'PASS-SECRET', 'REFRESH-SECRET'];
+const secrets = [
+  'ACCESS-SECRET',
+  'SIG-SECRET',
+  'TOKEN-SECRET',
+  'PASS-SECRET',
+  'REPEAT-SECRET',
+  'REFRESH-SECRET',
+];
 
 describe('logging', () => {
   const lines: string[] = [];
@@ -95,7 +102,12 @@ describe('logging', () => {
     const response = await http()
       .post('/v1/test-logs/echo?exp=1&sig=SIG-SECRET&token=TOKEN-SECRET')
       .set('Authorization', 'Bearer ACCESS-SECRET')
-      .send({ email: 'a@example.com', password: 'PASS-SECRET', refreshToken: 'REFRESH-SECRET' })
+      .send({
+        email: 'a@example.com',
+        password: 'PASS-SECRET',
+        passwordRepeat: 'REPEAT-SECRET',
+        refreshToken: 'REFRESH-SECRET',
+      })
       .expect(204);
     const line = await lineOf(response.headers['x-request-id']);
 
@@ -108,6 +120,7 @@ describe('logging', () => {
     expect(bodyLine?.body).toEqual({
       email: 'a@example.com',
       password: '[Redacted]',
+      passwordRepeat: '[Redacted]',
       refreshToken: '[Redacted]',
     });
 

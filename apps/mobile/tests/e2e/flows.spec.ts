@@ -22,6 +22,8 @@ test('mobile demo: validation, auth, discovery, join, persistence, create, edit 
   await page.goto('/');
   await page.getByRole('button', { name: 'Войти по почте · демо', exact: true }).click();
   await expect(page.getByText('Введи почту в формате name@example.com')).toBeVisible();
+  // The demo has no passwords, so nothing to reset
+  await expect(page.getByRole('button', { name: 'Забыли пароль?', exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'preview/sign-in.png', fullPage: true });
   await page.getByRole('button', { name: 'Попробовать без заполнения', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'События', exact: true })).toBeVisible();
@@ -71,10 +73,10 @@ test('mobile demo: validation, auth, discovery, join, persistence, create, edit 
   await page.getByRole('button', { name: 'Редактировать профиль' }).click();
   await page.getByLabel('Имя', { exact: true }).fill('Алексей');
   await page.getByRole('button', { name: 'ИМИТ', exact: true }).click();
-  await page.getByRole('textbox', { name:'Поиск', exact: true }).fill('естественных');
+  await page.getByRole('textbox', { name: 'Поиск', exact: true }).fill('естественных');
   await page.getByRole('button', { name: 'ИЕН', exact: true }).click();
   await page.getByRole('button', { name: 'Выбери группу', exact: true }).click();
-  await page.getByRole('textbox', { name:'Поиск', exact: true }).fill('хим241');
+  await page.getByRole('textbox', { name: 'Поиск', exact: true }).fill('хим241');
   await expect(page.getByRole('button', { name: 'ПИ-231', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'ХИМ-241', exact: true }).click();
   await page.getByRole('button', { name: 'Сохранить изменения' }).click();

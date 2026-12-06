@@ -33,7 +33,8 @@ import {
 // in a list, or in its order, changes a CHECK: db:generate then makes a new migration.
 /** Categories of events and interests; 'Все' is only a filter in the app. */
 const categoryValues = categories.filter((category) => category !== 'Все');
-const emailTokenPurposeValues = ['verify_email'];
+/** Links from emails: confirming the address (3.4) and setting a new password (roadmap 2.1). */
+const emailTokenPurposeValues = ['verify_email', 'reset_password'];
 
 /**
  * A comma-separated list of SQL string literals. A CHECK can't take query parameters, so the

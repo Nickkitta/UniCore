@@ -21,11 +21,14 @@ import type { Response } from 'express';
 export const authRateWindowMs = minutes(5);
 
 export const authRateLimits = {
-  /** Requests per IP to sign-in, sign-up, resend-verification and verify. */
+  /**
+   * Requests per IP to sign-in, sign-up, resend-verification, verify, request-password-reset and
+   * reset-password (the page and its form).
+   */
   ip: 30,
   /** Requests per IP to refresh and sign-out: every app refreshes its token each 15 minutes. */
   ipSession: 150,
-  /** Requests per email to sign-in, sign-up and resend-verification. */
+  /** Requests per email to sign-in, sign-up, resend-verification and request-password-reset. */
   email: 5,
 } as const;
 

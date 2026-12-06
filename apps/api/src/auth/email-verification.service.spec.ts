@@ -9,11 +9,8 @@ import { createUser } from '../../test/users.js';
 import type { Env } from '../config/env.js';
 import { type Db, migrationsFolder } from '../db/database.js';
 import { emailTokens, users } from '../db/schema.js';
-import {
-  EmailVerificationService,
-  hashEmailToken,
-  verificationLinkTtlMs,
-} from './email-verification.service.js';
+import { hashEmailToken } from './email-tokens.js';
+import { EmailVerificationService, verificationLinkTtlMs } from './email-verification.service.js';
 
 let client: PGlite;
 let db: Db;

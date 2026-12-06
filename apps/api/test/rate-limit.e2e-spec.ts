@@ -89,7 +89,7 @@ describe('rate limits of /v1/auth/*', () => {
     expectRateLimited(await refresh());
   });
 
-  it('limits sign-up and resend-verification by email too', async () => {
+  it('limits sign-up, resend-verification and request-password-reset by email too', async () => {
     const signUp = () =>
       post('sign-up', {
         consentVersion,
@@ -106,6 +106,12 @@ describe('rate limits of /v1/auth/*', () => {
       Array(authRateLimits.email).fill(204),
     );
     expectRateLimited(await resend());
+
+    const reset = () => post('request-password-reset', { email: 'reset@example.test' });
+    expect(await statuses(authRateLimits.email, reset)).toEqual(
+      Array(authRateLimits.email).fill(204),
+    );
+    expectRateLimited(await reset());
   });
 
   it('leaves the routes outside /v1/auth alone', async () => {

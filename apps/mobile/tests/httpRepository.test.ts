@@ -277,10 +277,17 @@ describe('http repository', () => {
       (repo: ReturnType<typeof setup>['repo']) => repo.resendConfirmation('ann@example.com'),
       errorMessages.UNICORE_RATE_LIMIT,
     ],
+    [
+      'too many reset requests',
+      'UNICORE_RATE_LIMIT',
+      (repo: ReturnType<typeof setup>['repo']) => repo.requestPasswordReset('ann@example.com'),
+      errorMessages.UNICORE_RATE_LIMIT,
+    ],
   ] as const)('tells %s and keeps no session', async (_, code, call, message) => {
     const fetch = server({
       'POST /v1/auth/sign-in': () => apiError(errorStatus[code], code),
       'POST /v1/auth/resend-verification': () => apiError(errorStatus[code], code),
+      'POST /v1/auth/request-password-reset': () => apiError(errorStatus[code], code),
     });
     const { repo, stored, changes } = setup(fetch, { saved: null });
     await expect(call(repo)).rejects.toThrow(message);
@@ -351,6 +358,19 @@ describe('http repository', () => {
       {
         method: 'POST',
         path: '/v1/auth/resend-verification',
+        token: null,
+        body: { email: 'ann@example.com' },
+      },
+    ]);
+  });
+
+  it('asks for a password reset link without a token', async () => {
+    const { repo, fetch } = setup(server(), { saved: null });
+    await expect(repo.requestPasswordReset(' Ann@Example.com ')).resolves.toBeUndefined();
+    expect(sentRequests(fetch)).toEqual([
+      {
+        method: 'POST',
+        path: '/v1/auth/request-password-reset',
         token: null,
         body: { email: 'ann@example.com' },
       },

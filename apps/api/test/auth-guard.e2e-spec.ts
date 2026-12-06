@@ -47,6 +47,10 @@ const expectedOpenRoutes = [
   'POST /v1/auth/sign-out',
   'POST /v1/auth/resend-verification',
   'GET /v1/auth/verify',
+  // A forgotten password: the request, and the page with the form opened from the email.
+  'POST /v1/auth/request-password-reset',
+  'GET /v1/auth/reset-password',
+  'POST /v1/auth/reset-password',
   // A photo by a signed link: the signature stands for the token.
   `GET /v1/files/${routeParamValue}`,
   // expo-updates in the APK asks without a token; the manifest is signed.
