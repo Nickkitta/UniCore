@@ -7,6 +7,14 @@ import type { ChangelogEntry } from '../services/changelog';
  */
 export const changelog: ChangelogEntry[] = [
   {
+    id: 2,
+    date: '2026-12-06',
+    changes: [
+      'При регистрации нужно отметить согласие на обработку персональных данных',
+      'Внизу профиля — ссылки на политику обработки и текст согласия',
+    ],
+  },
+  {
     id: 1,
     date: '2026-12-06',
     changes: [
