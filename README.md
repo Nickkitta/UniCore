@@ -4,7 +4,7 @@
 
 Права доступа, ограничения и сидер сервера — в [apps/api/README.md](apps/api/README.md), устройство сервера — в [docs/backend-architecture.md](docs/backend-architecture.md), боевой сервер и выпуск приложения — в [deploy/README.md](deploy/README.md)
 
-Этапы перехода на собственный сервер, задачи и их проверки — в [docs/backend-migration.md](docs/backend-migration.md)
+Этапы перехода на собственный сервер, задачи и их проверки — в [docs/backend-migration.md](docs/backend-migration.md), работа после него — в [docs/roadmap.md](docs/roadmap.md)
 
 ## Быстрый запуск на Android
 
