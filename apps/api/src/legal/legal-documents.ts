@@ -38,10 +38,14 @@ export interface LegalText {
   sections: LegalSection[];
 }
 
-/** Those who process the data on behalf of the operator (part 3 of article 6). */
+/**
+ * Those who process the data on behalf of the operator (part 3 of article 6). The requisites as
+ * the providers publish them: timeweb.cloud/legal and the data processing agreement
+ * yandex.ru/legal/cloud_dpa (checked 06.12.2026).
+ */
 const processors = [
-  'хостинг сервера и базы данных — Timeweb Cloud, [юридическое наименование и адрес]',
-  'отправка писем и хранение резервных копий — Yandex Cloud, [юридическое наименование и адрес]',
+  'хостинг сервера и базы данных — ООО «ТАЙМВЭБ.КЛАУД» (Timeweb Cloud), ОГРН 1227800052215, ИНН 7810945525, адрес: 420500, Республика Татарстан, м. р-н Верхнеуслонский, г. п. город Иннополис, г. Иннополис, ул. Университетская, д. 7, оф. 605;',
+  'отправка писем и хранение резервных копий — ООО «Яндекс.Облако» (Yandex Cloud), ОГРН 1187746678580, ИНН 7704458262, адрес: 119021, г. Москва, ул. Льва Толстого, д. 16, пом. 528.',
 ];
 
 const purposes = [
