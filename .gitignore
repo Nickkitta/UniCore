@@ -52,6 +52,10 @@ preview/
 # the change list of one APK release (npm run release:apk -- --changes changes.txt)
 /changes.txt
 
+# the backend report (GOST 7.32) and its sources: kept locally, not in the repository
+/docs/backend-report.docx
+/docs/backend-report/
+
 # generated native folders
 /apps/mobile/ios
 /apps/mobile/android

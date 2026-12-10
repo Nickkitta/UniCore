@@ -10,9 +10,14 @@
     "start": "npm --workspace @unicore/mobile run start --",
     "check": "npm run check --workspaces --if-present",
     "release:ota": "node apps/mobile/scripts/release/release-ota.mjs",
-    "release:apk": "node apps/mobile/scripts/release/release-apk.mjs"
+    "release:apk": "node apps/mobile/scripts/release/release-apk.mjs",
+    "docs:report": "node docs/backend-report/build.mjs",
+    "docs:figures": "node docs/backend-report/render-figures.mjs"
   },
   "devDependencies": {
-    "prettier": "^3.10.1"
+    "docx": "^9.16.2",
+    "marked": "^18.4.1",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3"
   }
 }
